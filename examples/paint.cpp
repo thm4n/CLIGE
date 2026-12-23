@@ -4,11 +4,13 @@
 //   - turn the wheel up for a larger brush, down for a smaller one
 //   - drag the R, G and B bars at the top to mix a color, or click a ready-made one
 //   - C clears the picture, Esc quits
+//   - Up and Down pick the upper or lower pixel of a cell, where the mouse cannot
 //
 // Everything is done in pixels, two to a cell: the picture, the brush and the
 // ring that shows where the brush is. In a terminal that can say where inside
-// a cell the pointer is, the brush follows it pixel by pixel; in any other it
-// sits on the pixel in the middle of the cell.
+// a cell the pointer is, the brush follows it pixel by pixel. Any other
+// terminal only says which cell the pointer is in, which leaves open which of
+// the cell's two pixels is meant: there the Up and Down keys decide.
 //
 // The picture is a buffer that is painted into as the mouse moves and stamped
 // onto the screen every frame.
@@ -54,6 +56,7 @@ struct State {
     Color color = Color::red;
     int brush = 1;         // how many pixels across
     bool precise = false;  // does the terminal say where inside a cell the pointer is?
+    bool upper = false;    // when it does not: is the brush on the upper pixel of the cell?
 
     Doing doing = Doing::nothing;
     int mixing = 0;                // which bar is being dragged: 0 red, 1 green, 2 blue
@@ -65,12 +68,12 @@ struct State {
 struct Layout {
     clige::Pane picker;  // the color mixer, at the top
     clige::Pane paper;
-    clige::Pane status;  // one line at the bottom
+    clige::Pane status;  // two lines at the bottom
 };
 
 Layout layout(clige::Canvas& screen) {
     auto [picker, rest] = screen.split_y(3);
-    auto [paper, status] = rest.split_y(-1);
+    auto [paper, status] = rest.split_y(-2);
     return {picker, paper, status};
 }
 
@@ -204,8 +207,32 @@ void press(State& state, const clige::Event& event, Layout& panes) {
     }
 }
 
+// The pixel of the paper the brush is on for this mouse event, if any.
+std::optional<Point> brush_pixel(const State& state, clige::Event event, Layout& panes) {
+    // A terminal that only says the cell puts every event in the middle of
+    // it. Move it into the half that was picked with Up and Down instead.
+    if (!state.precise) event.sub_y = state.upper ? 0.25f : 0.75f;
+    return panes.paper.pixels().where(event);
+}
+
+// Paint or erase where the brush is now, if a button is held for that.
+void use_brush(State& state) {
+    if (!state.pointer) return;
+    if (state.doing == Doing::painting) stroke(state, *state.pointer, state.color);
+    if (state.doing == Doing::erasing) stroke(state, *state.pointer, paper_color);
+}
+
 void handle(State& state, const clige::Event& event, Layout& panes) {
     if (event.ch == U'c' || event.ch == U'C') clear_picture(state);
+
+    // Up and Down move the brush to the other pixel of the cell it is in.
+    if (!state.precise && (event.key == Key::up || event.key == Key::down)) {
+        state.upper = event.key == Key::up;
+        if (state.pointer) {
+            state.pointer->y += (state.upper ? 0 : 1) - state.pointer->y % 2;
+            use_brush(state);
+        }
+    }
     if (event.mouse == Mouse::none) return;
 
     // The wheel makes the brush larger and smaller, down to a single pixel.
@@ -223,9 +250,8 @@ void handle(State& state, const clige::Event& event, Layout& panes) {
 
     // The picture is stamped at the paper's corner, so a pixel of the paper
     // is the same pixel of the picture.
-    state.pointer = panes.paper.pixels().where(event);
-    if (state.pointer && state.doing == Doing::painting) stroke(state, *state.pointer, state.color);
-    if (state.pointer && state.doing == Doing::erasing) stroke(state, *state.pointer, paper_color);
+    state.pointer = brush_pixel(state, event, panes);
+    use_brush(state);
 
     if (state.doing == Doing::mixing) {
         const Picker picker = measure(panes.picker.width());
@@ -272,13 +298,17 @@ void draw_picker(clige::Canvas& where, const State& state) {
 }
 
 void draw_status(clige::Canvas& where, const State& state) {
-    where.fill_rect(0, 0, where.width(), 1, Color::gray);
-    // What changes comes first, so a narrow terminal cuts off the help and not the news.
-    std::string text = state.precise ? "mouse: precise" : "mouse: cells  ";
-    text += std::format("  brush: {:>2} px", state.brush);
-    text += where.width() >= 96 ? "  left: paint  right: erase  wheel: brush size  C: clear  Esc: quit"
-                                : "  L paint  R erase  wheel size  C clear  Esc quit";
-    where.text(1, 0, text, {.fg = Color::black, .bg = Color::gray});
+    const clige::Style style{.fg = Color::black, .bg = Color::gray};
+    where.fill_rect(0, 0, where.width(), 2, Color::gray);
+
+    std::string now = std::format("brush: {:>2} px   ", state.brush);
+    if (state.precise) {
+        now += "mouse: precise";
+    } else {
+        now += std::format("mouse: whole cells - Up/Down pick the pixel: {}", state.upper ? "upper" : "lower");
+    }
+    where.text(1, 0, now, style);
+    where.text(1, 1, "left: paint  right: erase  wheel: brush size  C: clear  Esc: quit", style);
 }
 
 void draw(const State& state, Layout& panes) {
