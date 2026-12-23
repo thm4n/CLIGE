@@ -1,0 +1,34 @@
+// Internal: everything that talks to the real terminal. This is the only
+// part that differs per operating system (terminal_posix.cpp today).
+
+#pragma once
+
+#include <string_view>
+
+namespace clige::detail::terminal {
+
+struct Size {
+    int width = 0;
+    int height = 0;
+};
+
+// Is standard output a terminal?
+bool is_terminal() noexcept;
+
+// Take over the terminal: separate full-screen page, hidden cursor, typed
+// keys not echoed. Throws clige::Error when standard output is not a
+// terminal or the terminal is already taken.
+void enter();
+
+// Give the terminal back exactly as it was. Safe to call more than once.
+// It also happens by itself when the program exits or crashes.
+void leave() noexcept;
+
+Size size() noexcept;
+
+void write(std::string_view bytes) noexcept;
+
+// True once the user asked the program to stop (Ctrl+C, kill, closed window).
+bool quit_requested() noexcept;
+
+}  // namespace clige::detail::terminal
