@@ -6,6 +6,7 @@
 #include "ansi.hpp"
 #include "frame_clock.hpp"
 #include "grid.hpp"
+#include "keys.hpp"
 #include "terminal.hpp"
 
 namespace clige {
@@ -18,6 +19,8 @@ struct Screen::Impl {
     detail::ColorMode mode = detail::ColorMode::mono;
     detail::FrameClock clock;
     std::string out;
+    detail::KeyReader keys;
+    std::string typed;  // bytes just read from the keyboard
 
     // Follow the terminal size. True when it changed.
     bool sync_size() {
@@ -84,6 +87,16 @@ void Screen::present() {
     const auto deadline = impl.clock.deadline(clock::now());
     std::this_thread::sleep_until(deadline);
     impl.clock.tick(clock::now());
+}
+
+std::optional<Event> Screen::poll() {
+    Impl& impl = *this->_impl;
+    const auto now = detail::KeyReader::clock::now();
+
+    impl.typed.clear();
+    detail::terminal::read_input(impl.typed);
+    impl.keys.feed(impl.typed, now);
+    return impl.keys.next(now);
 }
 
 void Screen::fps(int limit) noexcept {

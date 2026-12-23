@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <string>
 #include <string_view>
 
 namespace clige::detail::terminal {
@@ -16,8 +17,9 @@ struct Size {
 bool is_terminal() noexcept;
 
 // Take over the terminal: separate full-screen page, hidden cursor, typed
-// keys not echoed. Throws clige::Error when standard output is not a
-// terminal or the terminal is already taken.
+// keys not echoed but handed to read_input() as they are pressed. Throws
+// clige::Error when standard output is not a terminal or the terminal is
+// already taken.
 void enter();
 
 // Give the terminal back exactly as it was. Safe to call more than once.
@@ -27,6 +29,10 @@ void leave() noexcept;
 Size size() noexcept;
 
 void write(std::string_view bytes) noexcept;
+
+// Add what was typed since the last call to `bytes`, exactly as the terminal
+// sent it. Never waits. Adds nothing when standard input is not a terminal.
+void read_input(std::string& bytes);
 
 // True once the user asked the program to stop (Ctrl+C, kill, closed window).
 bool quit_requested() noexcept;

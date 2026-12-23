@@ -6,6 +6,7 @@
 #include <initializer_list>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -191,5 +192,9 @@ void print(const Buffer& buffer);
 /// How many cells a UTF-8 string takes on screen. Wide characters (CJK,
 /// emoji) count as two.
 int text_width(std::string_view str) noexcept;
+
+/// One character as UTF-8 text, to add a typed character to a string:
+/// `name += clige::to_utf8(event->ch);`. Character 0 gives an empty string.
+std::string to_utf8(char32_t ch);
 
 }  // namespace clige

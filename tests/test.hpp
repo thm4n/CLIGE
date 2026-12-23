@@ -85,6 +85,41 @@ inline std::string show(clige::Color color) {
     return "rgb(" + std::to_string(color.r) + ", " + std::to_string(color.g) + ", " + std::to_string(color.b) + ")";
 }
 
+inline std::string show(clige::Key key) {
+    static const char* const names[] = {"none", "character", "enter", "escape", "tab",       "backspace", "insert",
+                                        "delete", "home",    "end",   "page_up", "page_down", "up",        "down",
+                                        "left", "right",     "f1",    "f2",      "f3",        "f4",        "f5",
+                                        "f6",   "f7",        "f8",    "f9",      "f10",       "f11",       "f12"};
+    const auto index = static_cast<std::size_t>(key);
+    return index < sizeof(names) / sizeof(names[0]) ? names[index] : "?";
+}
+
+// A key press as text: left, ctrl+shift+left, 'a', ctrl+'s', U+00E9.
+inline std::string show(const clige::Event& event) {
+    std::string out;
+    if (event.ctrl) out += "ctrl+";
+    if (event.alt) out += "alt+";
+    if (event.shift) out += "shift+";
+
+    const bool printable = event.ch >= 0x20 && event.ch < 0x7F;
+    char code[16];
+    std::snprintf(code, sizeof(code), "U+%04X", static_cast<unsigned>(event.ch));
+
+    if (event.key == clige::Key::character) {
+        out += printable ? std::string("'") + static_cast<char>(event.ch) + "'" : std::string(code);
+    } else {
+        out += show(event.key);
+        if (event.ch != 0) out += std::string(" with ch ") + code;
+    }
+    return out;
+}
+
+inline std::string show(const std::vector<clige::Event>& events) {
+    std::string out;
+    for (const clige::Event& event : events) out += (out.empty() ? "" : " ") + show(event);
+    return "[" + out + "]";
+}
+
 inline std::string show(const std::vector<std::string>& rows) {
     std::string out;
     for (const std::string& row : rows) out += "\n        |" + row + "|";

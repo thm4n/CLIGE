@@ -277,4 +277,14 @@ int text_width(std::string_view str) noexcept {
     return total;
 }
 
+std::string to_utf8(char32_t ch) {
+    std::string text;
+    if (ch == 0) return text;
+
+    // Numbers that are not characters (too large, or half of a UTF-16 pair).
+    const bool not_a_character = ch > 0x10FFFF || (ch >= 0xD800 && ch <= 0xDFFF);
+    detail::append_utf8(text, not_a_character ? U'\uFFFD' : ch);
+    return text;
+}
+
 }  // namespace clige

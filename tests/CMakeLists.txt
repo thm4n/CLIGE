@@ -11,6 +11,8 @@ set(CLIGE_TESTS
     ansi
     frame_clock
     screen
+    keys
+    input
 )
 
 foreach(name IN LISTS CLIGE_TESTS)
