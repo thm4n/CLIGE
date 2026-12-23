@@ -4,7 +4,7 @@
 
 Simple to learn, fast to run, hard to misuse.
 
-> **Status: design stage.** Nothing is implemented yet. This README describes the API we are building, so the names below may still change. See the [roadmap](#roadmap).
+> **Status: early.** Drawing (step 1 of the [roadmap](#roadmap)) works on Linux and is covered by unit tests. It has not been tried on macOS yet. Input and widgets are not written, and names may still change.
 
 ```cpp
 #include <clige.hpp>
@@ -43,10 +43,17 @@ git clone https://github.com/thm4n/CLIGE.git
 cd CLIGE
 make                 # build the library
 make examples        # build the example programs
+make test            # build everything and run the unit tests
 sudo make install    # install headers and library
 ```
 
 The `Makefile` is a thin wrapper around CMake, so you can also use CMake directly.
+
+To see it move, run the tour after `make examples`:
+
+```sh
+./build/examples/tour
+```
 
 ### Use it from CMake
 
@@ -102,14 +109,16 @@ Borders: `light` (default), `heavy`, `double_`, `rounded`, `ascii`.
 
 Formatting is plain C++20: `screen.text(2, 1, std::format("FPS: {}", fps));`
 
-Shapes work directly on cells too. They are drawn with a solid block, or with any character you pass before the style:
+Shapes work directly on cells too. They are drawn as solid cells, or with any character you pass before the style:
 
 ```cpp
-screen.fill_rect(5, 5, 28, 6, {.bg = Color::blue});      // fill an area
-screen.line(0, 0, 30, 10, Color::green);                 // made of █
-screen.circle(40, 12, 6, U'o', Color::red);              // made of o
-screen.fill_triangle(5, 20, 25, 20, 15, 12, U'#');
+screen.fill_rect(5, 5, 28, 6, Color::blue);              // solid blue area
+screen.line(0, 0, 30, 10, Color::green);                 // solid green cells
+screen.circle(40, 12, 6, U'o', Color::red);              // made of red o
+screen.fill_triangle(5, 20, 25, 20, 15, 12, U'#');       // made of #
 ```
+
+A solid cell is filled with the style's color, so text you draw on top of it keeps that color behind it.
 
 A cell is about twice as tall as it is wide, so a cell `circle` looks like a tall oval. For a round one use `ellipse` with `rx` twice `ry`, or draw it on pixels.
 
@@ -181,9 +190,9 @@ status.text(0, 0, " ready ", {.reverse = true});
 
 You can also cut a pane by hand: `auto hud = screen.pane(x, y, width, height);`
 
-Panes are cheap handles. Make them inside the frame loop and your layout follows the terminal size for free. A pane must not outlive the screen it came from.
+Panes are cheap handles. Make them inside the frame loop and your layout follows the terminal size for free. A pane must not outlive the screen it came from. A pane that would stick out of its parent is cut to fit.
 
-A **buffer** is an off-screen drawing area. Draw into it once, then stamp it wherever you like:
+A **buffer** is an off-screen drawing area. Draw into it once, then stamp it wherever you like. Cells of the buffer you never drew are see-through, so a buffer works as a sprite:
 
 ```cpp
 clige::Buffer logo(12, 3);
@@ -267,7 +276,7 @@ Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
 
 The `…` is what the shape is drawn with:
 
-- on a canvas: an optional character, then an optional style — `circle(40, 12, 6)`, `circle(40, 12, 6, Color::red)`, `circle(40, 12, 6, U'o', Color::red)`
+- on a canvas: an optional character, then an optional style — `circle(40, 12, 6)` (solid), `circle(40, 12, 6, Color::red)` (solid red), `circle(40, 12, 6, U'o', Color::red)` (made of red `o`)
 - on `Pixels`: a color — `circle(60, 20, 12, Color::red)`; `width()` and `height()` there are in pixels
 
 Optional arguments always come last, and the style is the last of them — except `box`, where the border kind follows the style.
@@ -277,14 +286,16 @@ Optional arguments always come last, and the style is the last of them — excep
 - Coordinates are whole numbers, start at 0, and grow right and down.
 - Drawing partly or fully outside a canvas is fine; the outside part is dropped.
 - `Screen` needs a real terminal. If output is redirected to a file or a pipe, creating one throws `clige::Error`.
-- Use one `Screen` at a time, from one thread.
-- Wide characters (CJK, emoji) take two cells; `clige::text_width(str)` tells you how many cells a string needs.
+- Use one `Screen` at a time, from one thread. Creating a second one while the first exists throws `clige::Error`.
+- Ctrl+C makes `screen.open()` return false so your loop ends normally. A second Ctrl+C stops the program at once. Either way, and also after a crash, the terminal is put back.
+- Wide characters (CJK, emoji) take two cells; `clige::text_width(str)` tells you how many cells a string needs. Character widths are a close approximation of the Unicode tables, and combining marks (accents added as separate characters) are not drawn.
+- Keyboard input is not read yet (roadmap step 2); typed keys are simply not shown while a screen is up.
 
 ## Roadmap
 
 CLIGE is built in steps. Each step is usable on its own.
 
-- [ ] **Step 1 — Drawing.** Everything on this page: screen, cells, pixels, colors, panes, buffers. Linux and macOS.
+- [x] **Step 1 — Drawing.** Everything on this page: screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
 - [ ] **Step 2 — Input.** Keyboard, mouse and resize events, read from the same frame loop.
 - [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables.
 - [ ] **Later — Windows.** Same API, no code changes for users.
