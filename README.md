@@ -1,0 +1,308 @@
+# CLIGE
+
+**Command Line Interface Graphics Engine** — a small C++ library for drawing in the terminal.
+
+Simple to learn, fast to run, hard to misuse.
+
+> **Status: design stage.** Nothing is implemented yet. This README describes the API we are building, so the names below may still change. See the [roadmap](#roadmap).
+
+```cpp
+#include <clige.hpp>
+using clige::Color;
+
+int main() {
+    clige::Screen screen;                    // takes over the terminal, gives it back on exit
+
+    while (screen.open()) {                  // false after Ctrl+C
+        screen.clear();
+
+        screen.box(0, 0, screen.width(), screen.height(), Color::cyan);
+        screen.text(2, 1, "Hello, terminal!", Color::green);
+
+        auto px = screen.pixels();           // finer grid for smooth shapes
+        px.fill_circle(px.width() / 2, px.height() / 2, 10, Color::red);
+
+        screen.present();                    // show the frame
+    }
+}
+```
+
+## Why CLIGE
+
+- **Simple.** One header, one namespace, a handful of types. Every drawing call looks like `where.what(position, size, style)`.
+- **Fast.** You redraw the whole frame; CLIGE sends the terminal only the cells that changed, in a single write.
+- **Safe.** Drawing outside the edges is clipped, never an error. Your terminal is always restored — on normal exit, on exceptions and on Ctrl+C.
+- **Portable.** Linux and macOS first, Windows later, with the same API.
+
+## Install
+
+Requirements: a C++20 compiler (GCC 11+ or Clang 14+), CMake 3.20+, and a UTF-8 terminal.
+
+```sh
+git clone https://github.com/thm4n/CLIGE.git
+cd CLIGE
+make                 # build the library
+make examples        # build the example programs
+sudo make install    # install headers and library
+```
+
+The `Makefile` is a thin wrapper around CMake, so you can also use CMake directly.
+
+### Use it from CMake
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(clige GIT_REPOSITORY https://github.com/thm4n/CLIGE.git GIT_TAG main)
+FetchContent_MakeAvailable(clige)
+
+target_link_libraries(my_app PRIVATE clige::clige)
+```
+
+If CLIGE is installed on the system, `find_package(clige REQUIRED)` works in place of the `FetchContent` lines.
+
+## The five ideas
+
+The examples below assume `using clige::Color;` so colors read as `Color::red`.
+
+### 1. The screen and the frame loop
+
+A `Screen` is the terminal. Creating it switches to a clean full-screen page and hides the cursor; destroying it puts everything back.
+
+Each frame has three steps: `clear()`, draw, `present()`. Nothing reaches the terminal until `present()`.
+
+```cpp
+clige::Screen screen;
+screen.fps(30);                              // optional, the default is 60
+
+float x = 0;
+while (screen.open()) {
+    x += 20 * screen.dt();                   // dt() = seconds since the last frame
+
+    screen.clear();
+    screen.text(int(x) % screen.width(), 3, "~~>");
+    screen.present();                        // also waits to hold the frame rate
+}
+```
+
+The screen follows the terminal size by itself. `screen.width()` and `screen.height()` are always current, so a layout computed from them each frame survives resizing.
+
+### 2. Cells: text, boxes and blocky shapes
+
+The terminal is a grid of character cells. `x` is the column, `y` is the row, and `(0, 0)` is the top-left corner.
+
+```cpp
+screen.text(2, 1, "Score: 120");                         // UTF-8 text
+screen.put(0, 0, U'★', Color::yellow);                   // one character
+screen.hline(0, 2, screen.width());                      // ─────
+screen.vline(20, 0, screen.height());                    // │
+screen.box(4, 4, 30, 8, Color::cyan, clige::Border::rounded);
+```
+
+Borders: `light` (default), `heavy`, `double_`, `rounded`, `ascii`.
+
+Formatting is plain C++20: `screen.text(2, 1, std::format("FPS: {}", fps));`
+
+Shapes work directly on cells too. They are drawn with a solid block, or with any character you pass before the style:
+
+```cpp
+screen.fill_rect(5, 5, 28, 6, {.bg = Color::blue});      // fill an area
+screen.line(0, 0, 30, 10, Color::green);                 // made of █
+screen.circle(40, 12, 6, U'o', Color::red);              // made of o
+screen.fill_triangle(5, 20, 25, 20, 15, 12, U'#');
+```
+
+A cell is about twice as tall as it is wide, so a cell `circle` looks like a tall oval. For a round one use `ellipse` with `rx` twice `ry`, or draw it on pixels.
+
+### 3. Pixels: smooth shapes
+
+`pixels()` gives you a finer grid over the same area, with the same top-left origin and the same shape calls.
+
+```cpp
+auto px = screen.pixels();                               // 1 cell = 1 x 2 pixels
+
+px.point(3, 3, Color::white);
+px.line(0, 0, px.width() - 1, px.height() - 1, Color::green);
+px.rect(10, 4, 30, 12, Color::yellow);
+px.fill_rect(12, 6, 26, 8, Color::blue);
+px.circle(60, 20, 12, Color::red);
+px.fill_triangle(5, 30, 25, 30, 15, 18, Color::magenta);
+```
+
+| Mode | Pixels per cell | Colors | Best for |
+|---|---|---|---|
+| `clige::PixelMode::half` (default) | 1 × 2 | every pixel has its own color | games, filled shapes — pixels are square, so circles are round |
+| `clige::PixelMode::braille` | 2 × 4 | one color per cell | plots, thin lines, highest resolution |
+
+```cpp
+auto plot = screen.pixels(clige::PixelMode::braille);
+```
+
+Cells and pixels share the same screen. Whatever you draw last wins, so draw shapes first and labels on top.
+
+**Which grid?** Use cells when you want a character look or need to line up with text. Use pixels when you want the shape to look smooth and correctly proportioned.
+
+### 4. Colors and styles
+
+Anywhere a style is expected you can pass just a color:
+
+```cpp
+screen.text(2, 2, "plain");
+screen.text(2, 3, "red", Color::red);
+screen.text(2, 4, "custom", Color::rgb(255, 136, 0));
+screen.text(2, 5, "hex", Color::hex(0x7FDBFF));
+```
+
+or a full style, naming only the parts you care about:
+
+```cpp
+screen.text(2, 7, " WARNING ", {.fg = Color::black, .bg = Color::yellow, .bold = true});
+```
+
+Style fields: `fg`, `bg`, `bold`, `dim`, `italic`, `underline`, `reverse`, `strike`.
+
+Named colors, all under `clige::Color`: `black`, `white`, `gray`, `red`, `green`, `blue`, `yellow`, `cyan`, `magenta`, `orange`.
+
+Text drawn without a `bg` keeps the background that is already in the cell, so labels sit naturally on filled areas.
+
+You always work in full 24-bit color. CLIGE detects what the terminal supports and falls back to 256 or 16 colors by itself. It also honors `NO_COLOR`.
+
+### 5. Panes and buffers: more than one drawing area
+
+A **pane** is a rectangular part of the screen. It has its own `(0, 0)`, its own size, and everything drawn into it is clipped to it. Use panes to split the terminal into independent areas.
+
+```cpp
+auto [sidebar, rest]   = screen.split_x(24);     // 24 columns on the left, the rest on the right
+auto [content, status] = rest.split_y(-1);       // negative = measured from the other edge
+
+sidebar.box(0, 0, sidebar.width(), sidebar.height());
+content.pixels().circle(20, 20, 10, Color::red);
+status.text(0, 0, " ready ", {.reverse = true});
+```
+
+You can also cut a pane by hand: `auto hud = screen.pane(x, y, width, height);`
+
+Panes are cheap handles. Make them inside the frame loop and your layout follows the terminal size for free. A pane must not outlive the screen it came from.
+
+A **buffer** is an off-screen drawing area. Draw into it once, then stamp it wherever you like:
+
+```cpp
+clige::Buffer logo(12, 3);
+logo.box(0, 0, 12, 3, Color::cyan);
+logo.text(2, 1, "CLIGE", {.bold = true});
+
+screen.draw(4, 2, logo);
+screen.draw(30, 10, logo);
+```
+
+`Screen`, `Pane` and `Buffer` are all a `Canvas`, and every drawing call works on all three. Write your own drawing functions against `Canvas` and they work everywhere:
+
+```cpp
+void draw_health(clige::Canvas& where, int hp) {
+    where.text(0, 0, std::format("HP {:3}", hp), hp > 20 ? Color::green : Color::red);
+}
+```
+
+### Bonus: no full screen needed
+
+For a command line tool that just wants to print a picture or a chart and move on, draw into a buffer and print it like normal output:
+
+```cpp
+clige::Buffer chart(40, 10);
+chart.pixels(clige::PixelMode::braille).line(0, 39, 79, 0, Color::green);
+clige::print(chart);
+```
+
+## API at a glance
+
+Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
+
+**Types**
+
+| Type | What it is |
+|---|---|
+| `Screen` | The terminal. Owns the frame loop. |
+| `Pane` | A rectangular part of another canvas. |
+| `Buffer` | An off-screen canvas you can stamp or print. |
+| `Canvas` | The common base of the three above — anything you can draw on. |
+| `Pixels` | A finer drawing grid over a canvas, returned by `pixels()`. |
+| `Color`, `Style` | How things look. |
+
+**Screen only**
+
+| Call | Does |
+|---|---|
+| `Screen screen;` | Take over the terminal. Restored automatically. |
+| `screen.open()` | `true` until the program is asked to quit. |
+| `screen.present()` | Show the frame and hold the frame rate. |
+| `screen.fps(n)` | Frame rate cap. Default 60, `0` = unlimited. |
+| `screen.dt()` | Seconds since the previous frame. |
+
+**Any canvas** — coordinates in cells
+
+| Call | Does |
+|---|---|
+| `width()`, `height()` | Size in cells. |
+| `clear()` | Reset every cell. |
+| `put(x, y, ch, style)` | One character. |
+| `text(x, y, str, style)` | A line of UTF-8 text. |
+| `hline(x, y, length, style)` | Horizontal line. |
+| `vline(x, y, length, style)` | Vertical line. |
+| `box(x, y, w, h, style, border)` | Border frame. |
+| `draw(x, y, buffer)` | Stamp a buffer. |
+| `pane(x, y, w, h)` | Cut out a pane. |
+| `split_x(n)`, `split_y(n)` | Split into two panes. |
+| `pixels(mode)` | Get the pixel grid. |
+
+**Shapes** — the same calls on a canvas (in cells) and on `Pixels` (in pixels)
+
+| Call | Does |
+|---|---|
+| `point(x, y, …)` | One cell or pixel. |
+| `line(x0, y0, x1, y1, …)` | Line. |
+| `rect` / `fill_rect(x, y, w, h, …)` | Rectangle. |
+| `circle` / `fill_circle(cx, cy, r, …)` | Circle. |
+| `ellipse` / `fill_ellipse(cx, cy, rx, ry, …)` | Ellipse. |
+| `triangle` / `fill_triangle(x0, y0, x1, y1, x2, y2, …)` | Triangle. |
+| `polygon` / `fill_polygon(points, …)` | Any polygon. |
+
+The `…` is what the shape is drawn with:
+
+- on a canvas: an optional character, then an optional style — `circle(40, 12, 6)`, `circle(40, 12, 6, Color::red)`, `circle(40, 12, 6, U'o', Color::red)`
+- on `Pixels`: a color — `circle(60, 20, 12, Color::red)`; `width()` and `height()` there are in pixels
+
+Optional arguments always come last, and the style is the last of them — except `box`, where the border kind follows the style.
+
+## Good to know
+
+- Coordinates are whole numbers, start at 0, and grow right and down.
+- Drawing partly or fully outside a canvas is fine; the outside part is dropped.
+- `Screen` needs a real terminal. If output is redirected to a file or a pipe, creating one throws `clige::Error`.
+- Use one `Screen` at a time, from one thread.
+- Wide characters (CJK, emoji) take two cells; `clige::text_width(str)` tells you how many cells a string needs.
+
+## Roadmap
+
+CLIGE is built in steps. Each step is usable on its own.
+
+- [ ] **Step 1 — Drawing.** Everything on this page: screen, cells, pixels, colors, panes, buffers. Linux and macOS.
+- [ ] **Step 2 — Input.** Keyboard, mouse and resize events, read from the same frame loop.
+- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables.
+- [ ] **Later — Windows.** Same API, no code changes for users.
+
+A taste of where steps 2 and 3 are heading (not final):
+
+```cpp
+while (screen.open()) {
+    while (auto event = screen.poll()) {
+        if (event->key == clige::Key::escape) screen.close();
+    }
+
+    screen.clear();
+    clige::ProgressBar{.value = 0.4f}.draw(status);
+    screen.present();
+}
+```
+
+## License
+
+Not chosen yet.
