@@ -1,0 +1,19 @@
+{
+    // C++ navigation: go to definition, find references, hover, outline.
+    // The compile commands file is written by `make` (any target); until the
+    // first build, the include paths below are enough to follow the code.
+    "C_Cpp.default.compilerPath": "/usr/bin/g++",
+    "C_Cpp.default.cppStandard": "c++20",
+    "C_Cpp.default.includePath": [
+        "${workspaceFolder}/include",
+        "${workspaceFolder}/src"
+    ],
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+
+    // CMake Tools: use the same folders as the Makefile, and only when asked,
+    // so it does not fight with `make` over the build directory.
+    "cmake.sourceDirectory": "${workspaceFolder}",
+    "cmake.buildDirectory": "${workspaceFolder}/build",
+    "cmake.generator": "Unix Makefiles",
+    "cmake.configureOnOpen": false
+}

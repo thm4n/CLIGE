@@ -10,6 +10,9 @@ project(clige
 # not when it is pulled into another project with FetchContent/add_subdirectory.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(CLIGE_IS_TOP_LEVEL ON)
+    # Writes build/compile_commands.json, which editors read to understand
+    # the code (go to definition, find references).
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 else()
     set(CLIGE_IS_TOP_LEVEL OFF)
 endif()
