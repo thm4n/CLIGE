@@ -22,7 +22,9 @@
 namespace test {
 
 inline const std::string enter_sequence = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J\x1b[H";
-inline const std::string leave_sequence = "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l";
+inline const std::string mouse_on_sequence = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
+inline const std::string mouse_off_sequence = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
+inline const std::string leave_sequence = mouse_off_sequence + "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l";
 inline const std::string frame_begin = "\x1b[?2026h";
 inline const std::string frame_end = "\x1b[?2026l";
 

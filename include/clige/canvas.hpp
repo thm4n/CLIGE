@@ -5,6 +5,7 @@
 
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -12,6 +13,7 @@
 
 #include <clige/color.hpp>
 #include <clige/core.hpp>
+#include <clige/input.hpp>
 #include <clige/pixels.hpp>
 
 namespace clige {
@@ -68,6 +70,15 @@ public:
 
     /// A finer grid over this canvas, for smooth shapes.
     Pixels pixels(PixelMode mode = PixelMode::half);
+
+    /// Where on this canvas a mouse event happened, in the canvas's own
+    /// coordinates - or nothing when it happened outside of it, or is not a
+    /// mouse event at all. This is how you tell which pane was clicked:
+    ///
+    ///     if (auto at = sidebar.where(*event)) select_row(at->y);
+    ///
+    /// Meant for the screen and its panes; a buffer is not on the screen.
+    std::optional<Point> where(const Event& event) const noexcept;
 
     // ---- shapes ------------------------------------------------------------
     //

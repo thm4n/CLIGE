@@ -19,8 +19,14 @@ namespace {
 
 // Separate page, hide cursor, no automatic line wrap, erase, cursor home.
 constexpr char enter_sequence[] = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J\x1b[H";
-// Plain style, line wrap back on, show cursor, back to the normal page.
-constexpr char leave_sequence[] = "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l";
+// Report the mouse: buttons, movement with a button held, all movement, and
+// positions as plain numbers (so they work beyond column 223).
+constexpr char mouse_on_sequence[] = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
+constexpr char mouse_off_sequence[] = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
+// Mouse reports off (whether or not they were on), plain style, line wrap
+// back on, show cursor, back to the normal page.
+constexpr char leave_sequence[] =
+    "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l";
 
 // "Please stop": the first one ends the frame loop, a second one stops the
 // program at once.
@@ -185,6 +191,16 @@ void read_input(std::string& bytes) {
 
         bytes.append(chunk, static_cast<std::size_t>(count));
         if (static_cast<std::size_t>(count) < sizeof(chunk)) return;
+    }
+}
+
+void report_mouse(bool on) noexcept {
+    // Without a keyboard to read from, the reports could not be read either.
+    if (!g_active || !g_have_termios) return;
+    if (on) {
+        write_all(mouse_on_sequence, sizeof(mouse_on_sequence) - 1);
+    } else {
+        write_all(mouse_off_sequence, sizeof(mouse_off_sequence) - 1);
     }
 }
 

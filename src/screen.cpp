@@ -4,9 +4,9 @@
 #include <thread>
 
 #include "ansi.hpp"
+#include "events.hpp"
 #include "frame_clock.hpp"
 #include "grid.hpp"
-#include "keys.hpp"
 #include "terminal.hpp"
 
 namespace clige {
@@ -16,11 +16,12 @@ struct Screen::Impl {
     detail::Grid front;        // what the terminal is showing
     bool front_valid = false;  // false: the terminal must be redrawn from nothing
     bool open = true;
+    bool mouse = false;  // is the terminal reporting the mouse?
     detail::ColorMode mode = detail::ColorMode::mono;
     detail::FrameClock clock;
     std::string out;
-    detail::KeyReader keys;
-    std::string typed;  // bytes just read from the keyboard
+    detail::EventReader events;
+    std::string typed;  // bytes just read from the keyboard and the mouse
 
     // Follow the terminal size. True when it changed.
     bool sync_size() {
@@ -91,12 +92,18 @@ void Screen::present() {
 
 std::optional<Event> Screen::poll() {
     Impl& impl = *this->_impl;
-    const auto now = detail::KeyReader::clock::now();
+    const auto now = detail::EventReader::clock::now();
 
     impl.typed.clear();
     detail::terminal::read_input(impl.typed);
-    impl.keys.feed(impl.typed, now);
-    return impl.keys.next(now);
+    impl.events.feed(impl.typed, now);
+    return impl.events.next(now);
+}
+
+void Screen::mouse(bool on) noexcept {
+    if (on == this->_impl->mouse) return;
+    this->_impl->mouse = on;
+    detail::terminal::report_mouse(on);
 }
 
 void Screen::fps(int limit) noexcept {

@@ -4,7 +4,7 @@
 
 Simple to learn, fast to run, hard to misuse.
 
-> **Status: early.** Drawing and keyboard input (step 1 and the first half of step 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Mouse input and widgets are not written, and names may still change.
+> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Widgets are not written, and names may still change.
 
 ```cpp
 #include <clige.hpp>
@@ -55,6 +55,7 @@ To see it move, run one of the examples after `make examples`:
 ./build/examples/orbit    # a small solar system
 ./build/examples/tour     # each kind of drawing, side by side
 ./build/examples/keys     # move a ball, type text, see which keys arrive
+./build/examples/paint    # paint with the mouse
 ```
 
 Their source is in [`examples/`](examples/); `orbit.cpp` is a good one to read first.
@@ -71,7 +72,7 @@ target_link_libraries(my_app PRIVATE clige::clige)
 
 If CLIGE is installed on the system, `find_package(clige REQUIRED)` works in place of the `FetchContent` lines.
 
-## The six ideas
+## The seven ideas
 
 The examples below assume `using clige::Color;` so colors read as `Color::red`.
 
@@ -236,7 +237,7 @@ while (screen.open()) {
 }
 ```
 
-An event has five fields:
+A key event has these fields:
 
 | Field | Meaning |
 |---|---|
@@ -249,6 +250,53 @@ Named keys: `enter`, `escape`, `tab`, `backspace`, `insert`, `delete_`, `home`, 
 Typed characters arrive as Unicode, with Shift already applied: Shift+A is `U'A'`, and `é` or `漢` is one event. To collect typed text in a string, use `text += clige::to_utf8(event->ch);`.
 
 A key that is held down arrives again and again, at the keyboard's repeat rate. Terminals do not report a key being let go, so there is no "is this key down right now".
+
+### 7. The mouse
+
+Mouse events come out of the same `screen.poll()`, once you ask for them:
+
+```cpp
+using clige::Button;
+using clige::Mouse;
+
+screen.mouse(true);                                      // off until you ask
+
+while (screen.open()) {
+    while (auto event = screen.poll()) {
+        if (event->mouse == Mouse::press && event->button == Button::left) {
+            select(event->x, event->y);                  // the cell that was clicked
+        }
+        if (event->mouse == Mouse::scroll_up)   --first_row;
+        if (event->mouse == Mouse::scroll_down) ++first_row;
+    }
+    // ... draw ...
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `mouse` | What happened: `press`, `release`, `move`, `scroll_up` or `scroll_down`. |
+| `button` | `left`, `middle` or `right`: the button of a press or release, or the one held during a move. `Button::none` when no button is involved. |
+| `x`, `y` | The cell under the pointer, counted like drawing coordinates. |
+| `ctrl`, `alt`, `shift` | Held together with the mouse. |
+
+An event is either a key press or a mouse event, never both: for a mouse event `key` is `Key::none`, and for a key press `mouse` is `Mouse::none`. So key checks and mouse checks can sit side by side in one loop, as above.
+
+`move` arrives every time the pointer enters another cell, with or without a button held. Moving with a button held is a drag: `event->mouse == Mouse::move && event->button == Button::left`.
+
+To find out **which pane** an event happened in, ask the pane. `where()` gives the position inside that pane, or nothing when the event was somewhere else:
+
+```cpp
+auto [sidebar, content] = screen.split_x(24);
+
+while (auto event = screen.poll()) {
+    if (event->mouse != Mouse::press) continue;
+    if (auto at = sidebar.where(*event)) open_item(at->y);        // row inside the sidebar
+    if (auto at = content.where(*event)) place_cursor(at->x, at->y);
+}
+```
+
+Mouse events are off at first because, while they are on, the terminal no longer selects text with the mouse by itself. In most terminals holding Shift still selects.
 
 ### Bonus: no full screen needed
 
@@ -274,7 +322,9 @@ Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
 | `Canvas` | The common base of the three above — anything you can draw on. |
 | `Pixels` | A finer drawing grid over a canvas, returned by `pixels()`. |
 | `Color`, `Style` | How things look. |
-| `Event`, `Key` | One key press, and which key it was. |
+| `Event` | One thing the user did: a key press or a mouse event. |
+| `Key`, `Mouse`, `Button` | Which key it was; what the mouse did; which mouse button. |
+| `Point` | A position: `x` and `y`. |
 
 **Screen only**
 
@@ -284,7 +334,8 @@ Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
 | `screen.open()` | `true` until the program is asked to quit. |
 | `screen.close()` | Make `open()` return `false`. |
 | `screen.present()` | Show the frame and hold the frame rate. |
-| `screen.poll()` | The next key press, or nothing. Never waits. |
+| `screen.poll()` | The next key press or mouse event, or nothing. Never waits. |
+| `screen.mouse(on)` | Turn mouse events on or off. Off at first. |
 | `screen.fps(n)` | Frame rate cap. Default 60, `0` = unlimited. |
 | `screen.dt()` | Seconds since the previous frame. |
 
@@ -303,6 +354,7 @@ Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
 | `pane(x, y, w, h)` | Cut out a pane. |
 | `split_x(n)`, `split_y(n)` | Split into two panes. |
 | `pixels(mode)` | Get the pixel grid. |
+| `where(event)` | Where on this canvas a mouse event happened, or nothing. |
 
 **Shapes** — the same calls on a canvas (in cells) and on `Pixels` (in pixels)
 
@@ -343,17 +395,16 @@ Optional arguments always come last, and the style is the last of them — excep
 - Ctrl+C is not a key event: it ends the loop, as above. Every other Ctrl combination is one, including Ctrl+Z, Ctrl+S and Ctrl+Q, which do not stop or pause the program while a screen is up. Ctrl+\ stops the program at once.
 - The Escape key arrives about 50 ms after it is pressed. Terminals send the named keys as an Escape followed by more, so CLIGE has to wait a moment to tell the two apart.
 - What the terminal does not send cannot be reported: many terminals keep some keys for themselves (F11, Ctrl+Tab), and some combinations look the same to a program (Ctrl+I and Tab, Ctrl+M and Enter).
-- Key events need the keyboard to be a terminal. If standard input is redirected from a file or a pipe, `poll()` simply never has a key.
-- The mouse is not read yet (the second half of roadmap step 2).
+- Key and mouse events need the keyboard to be a terminal. If standard input is redirected from a file or a pipe, `poll()` simply never has an event.
+- Mouse positions are whole cells; a terminal does not say where inside a cell the pointer is. Double clicks are not detected for you, and a sideways wheel and extra mouse buttons are not reported.
+- Mouse reports are turned off again when the screen is gone, also after a crash, so the shell never gets them.
 
 ## Roadmap
 
 CLIGE is built in steps. Each step is usable on its own.
 
 - [x] **Step 1 — Drawing.** Screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
-- [ ] **Step 2 — Input.** Read from the same frame loop.
-  - [x] Keyboard. Done on Linux.
-  - [ ] Mouse: clicks, movement and the wheel, as more kinds of `Event`.
+- [x] **Step 2 — Input.** Keyboard and mouse, read from the same frame loop. Done on Linux; macOS still to be tried.
 - [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables.
 - [ ] **Later — Windows.** Same API, no code changes for users.
 

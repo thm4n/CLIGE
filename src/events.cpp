@@ -1,4 +1,4 @@
-#include "keys.hpp"
+#include "events.hpp"
 
 #include <array>
 
@@ -12,7 +12,7 @@ constexpr unsigned char escape_byte = 0x1B;
 constexpr unsigned char delete_byte = 0x7F;
 constexpr char32_t replacement = 0xFFFD;
 
-// A sequence longer than this is not a key; it is skipped.
+// A sequence longer than this is not a key or a mouse report; it is skipped.
 constexpr std::size_t longest_sequence = 32;
 
 Event named(Key key) noexcept {
@@ -67,7 +67,7 @@ Event control_key(unsigned char byte) noexcept {
 }
 
 // A typed character: one to four bytes of UTF-8.
-ParsedKey text_key(std::string_view bytes) noexcept {
+ParsedEvent text_key(std::string_view bytes) noexcept {
     const auto lead = static_cast<unsigned char>(bytes[0]);
     std::size_t expected = 1;
     if (lead >= 0xC2 && lead <= 0xDF) expected = 2;
@@ -169,10 +169,10 @@ Key numbered_key(int number) noexcept {
     }
 }
 
-// The numbers between "ESC [" and the last letter: "1;5" is {1, 5}. A missing
-// number counts as 0. False when there is anything but digits and ';'.
-bool read_numbers(std::string_view text, std::array<int, 2>& numbers) noexcept {
-    numbers = {0, 0};
+// The numbers between "ESC [" and the last letter: "1;5" is {1, 5, 0}. A
+// missing number counts as 0. False when there is anything but digits and ';'.
+bool read_numbers(std::string_view text, std::array<int, 3>& numbers) noexcept {
+    numbers = {0, 0, 0};
     std::size_t which = 0;
     for (const char c : text) {
         if (c == ';') {
@@ -186,8 +186,49 @@ bool read_numbers(std::string_view text, std::array<int, 2>& numbers) noexcept {
     return true;
 }
 
-// "ESC [ ... letter": arrows, Home/End, Insert/Delete, Page Up/Down, F1-F12.
-ParsedKey bracket_sequence(std::string_view bytes) noexcept {
+// "ESC [ < code ; column ; row M": what the mouse did, the way terminals
+// report it once they are asked to. The letter is "m" when a button comes up.
+ParsedEvent mouse_report(std::string_view text, char letter, std::size_t length) noexcept {
+    std::array<int, 3> numbers{};
+    if ((letter != 'M' && letter != 'm') || !read_numbers(text, numbers)) return {length, {}};
+
+    const int code = numbers[0];
+    const int column = numbers[1];
+    const int row = numbers[2];
+    // Buttons beyond the usual three, or a report without a position.
+    if (code >= 128 || column < 1 || row < 1) return {length, {}};
+
+    Event event;
+    event.x = column - 1;  // terminals count from 1
+    event.y = row - 1;
+    event.shift = (code & 4) != 0;
+    event.alt = (code & 8) != 0;
+    event.ctrl = (code & 16) != 0;
+
+    const int which = code & 3;
+    if ((code & 64) != 0) {
+        // The wheel: up, down, and sideways (which we do not report).
+        if (which > 1) return {length, {}};
+        event.mouse = which == 0 ? Mouse::scroll_up : Mouse::scroll_down;
+        return {length, event};
+    }
+
+    constexpr std::array buttons{Button::left, Button::middle, Button::right, Button::none};
+    event.button = buttons[static_cast<std::size_t>(which)];
+
+    if ((code & 32) != 0) {
+        event.mouse = Mouse::move;
+    } else if (event.button == Button::none) {
+        return {length, {}};
+    } else {
+        event.mouse = letter == 'M' ? Mouse::press : Mouse::release;
+    }
+    return {length, event};
+}
+
+// "ESC [ ... letter": arrows, Home/End, Insert/Delete, Page Up/Down, F1-F12,
+// and the mouse.
+ParsedEvent bracket_sequence(std::string_view bytes) noexcept {
     // The Linux console sends F1-F5 as "ESC [ [ A" to "ESC [ [ E".
     if (bytes.size() >= 3 && bytes[2] == '[') {
         if (bytes.size() < 4) return {};
@@ -199,7 +240,7 @@ ParsedKey bracket_sequence(std::string_view bytes) noexcept {
     // Find the letter that ends the sequence.
     std::size_t end = 2;
     for (;; ++end) {
-        if (end == bytes.size()) return end > longest_sequence ? ParsedKey{end, {}} : ParsedKey{};
+        if (end == bytes.size()) return end > longest_sequence ? ParsedEvent{end, {}} : ParsedEvent{};
         const auto byte = static_cast<unsigned char>(bytes[end]);
         if (byte >= 0x40 && byte <= 0x7E) break;
         // Not part of a sequence at all: drop what came before it.
@@ -208,7 +249,9 @@ ParsedKey bracket_sequence(std::string_view bytes) noexcept {
 
     const std::size_t length = end + 1;
     const char letter = bytes[end];
-    std::array<int, 2> numbers{};
+    if (bytes[2] == '<') return mouse_report(bytes.substr(3, end - 3), letter, length);
+
+    std::array<int, 3> numbers{};
     if (!read_numbers(bytes.substr(2, end - 2), numbers)) return {length, {}};
 
     Key key = Key::none;
@@ -230,7 +273,7 @@ ParsedKey bracket_sequence(std::string_view bytes) noexcept {
 }
 
 // "ESC O letter": how some terminals send arrows, Home/End and F1-F4.
-ParsedKey letter_sequence(std::string_view bytes) noexcept {
+ParsedEvent letter_sequence(std::string_view bytes) noexcept {
     if (bytes.size() < 3) return {};
     Key key = arrow_or_home_end(bytes[2]);
     if (key == Key::none) key = f1_to_f4(bytes[2]);
@@ -239,7 +282,7 @@ ParsedKey letter_sequence(std::string_view bytes) noexcept {
 }
 
 // Everything that starts with an Escape byte.
-ParsedKey escape_sequence(std::string_view bytes) noexcept {
+ParsedEvent escape_sequence(std::string_view bytes) noexcept {
     if (bytes.size() < 2) return {};
 
     const auto second = static_cast<unsigned char>(bytes[1]);
@@ -249,7 +292,7 @@ ParsedKey escape_sequence(std::string_view bytes) noexcept {
     if (second == escape_byte) return {1, named(Key::escape)};
 
     // Escape and then a key is how terminals send Alt+key.
-    ParsedKey key = parse_key(bytes.substr(1));
+    ParsedEvent key = parse_event(bytes.substr(1));
     if (key.length == 0) return {};
     if (key.event) key.event->alt = true;
     return {key.length + 1, key.event};
@@ -257,7 +300,7 @@ ParsedKey escape_sequence(std::string_view bytes) noexcept {
 
 }  // namespace
 
-ParsedKey parse_key(std::string_view bytes) noexcept {
+ParsedEvent parse_event(std::string_view bytes) noexcept {
     if (bytes.empty()) return {};
 
     const auto first = static_cast<unsigned char>(bytes[0]);
@@ -266,15 +309,15 @@ ParsedKey parse_key(std::string_view bytes) noexcept {
     return text_key(bytes);
 }
 
-void KeyReader::feed(std::string_view bytes, time_point now) {
+void EventReader::feed(std::string_view bytes, time_point now) {
     if (bytes.empty()) return;
     this->_pending += bytes;
     this->_fed = now;
 }
 
-std::optional<Event> KeyReader::next(time_point now) {
+std::optional<Event> EventReader::next(time_point now) {
     while (!this->_pending.empty()) {
-        ParsedKey key = parse_key(this->_pending);
+        ParsedEvent key = parse_event(this->_pending);
 
         if (key.length == 0) {
             // Only the start of a key. Its rest may still be on the way...

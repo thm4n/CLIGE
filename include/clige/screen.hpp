@@ -41,8 +41,9 @@ public:
     /// Show the frame, then wait as needed to hold the frame rate.
     void present();
 
-    /// The next key that was pressed, or nothing when there is none left.
-    /// It never waits. Read them all at the start of each frame:
+    /// The next thing the user did - a key press or a mouse event - or
+    /// nothing when there is none left. It never waits. Read them all at the
+    /// start of each frame:
     ///
     ///     while (auto event = screen.poll()) {
     ///         if (event->key == clige::Key::escape) screen.close();
@@ -50,6 +51,11 @@ public:
     ///
     /// Ctrl+C is not a key: it makes `open()` return false.
     [[nodiscard]] std::optional<Event> poll();
+
+    /// Turn mouse events on or off. They are off at first, because while
+    /// they are on the terminal no longer selects text with the mouse (in
+    /// most terminals holding Shift still does).
+    void mouse(bool on) noexcept;
 
     /// Frame rate cap. The default is 60; 0 means unlimited.
     void fps(int limit) noexcept;

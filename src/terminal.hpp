@@ -34,6 +34,10 @@ void write(std::string_view bytes) noexcept;
 // sent it. Never waits. Adds nothing when standard input is not a terminal.
 void read_input(std::string& bytes);
 
+// Ask the terminal to send what the mouse does through read_input() too, or
+// to stop doing so. leave() always stops it.
+void report_mouse(bool on) noexcept;
+
 // True once the user asked the program to stop (Ctrl+C, kill, closed window).
 bool quit_requested() noexcept;
 
