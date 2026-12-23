@@ -15,6 +15,9 @@ constexpr char32_t replacement = 0xFFFD;
 // A sequence longer than this is not a key or a mouse report; it is skipped.
 constexpr std::size_t longest_sequence = 32;
 
+// The number terminals know "report the mouse in pixels" by.
+constexpr int pixel_mouse_setting = 1016;
+
 Event named(Key key) noexcept {
     Event event;
     event.key = key;
@@ -186,21 +189,38 @@ bool read_numbers(std::string_view text, std::array<int, 3>& numbers) noexcept {
     return true;
 }
 
+// A position along one axis, given in the terminal's pixels: which cell that
+// is, and how far into the cell (0 is its near edge, just under 1 its far edge).
+void place(int pixel, int cell_size, int& cell, float& inside) noexcept {
+    pixel = pixel > 0 ? pixel - 1 : 0;  // counted from 1, though some terminals count from 0
+    cell = pixel / cell_size;
+    // The middle of that pixel, so the result is never exactly on an edge.
+    inside = (static_cast<float>(pixel % cell_size) + 0.5f) / static_cast<float>(cell_size);
+}
+
 // "ESC [ < code ; column ; row M": what the mouse did, the way terminals
 // report it once they are asked to. The letter is "m" when a button comes up.
-ParsedEvent mouse_report(std::string_view text, char letter, std::size_t length) noexcept {
+// When `pixels` is known, the position is in pixels instead of cells.
+ParsedEvent mouse_report(std::string_view text, char letter, std::size_t length, CellSize pixels) noexcept {
     std::array<int, 3> numbers{};
     if ((letter != 'M' && letter != 'm') || !read_numbers(text, numbers)) return {length, {}};
 
     const int code = numbers[0];
     const int column = numbers[1];
     const int row = numbers[2];
-    // Buttons beyond the usual three, or a report without a position.
-    if (code >= 128 || column < 1 || row < 1) return {length, {}};
+    // Buttons beyond the usual three.
+    if (code >= 128) return {length, {}};
 
     Event event;
-    event.x = column - 1;  // terminals count from 1
-    event.y = row - 1;
+    if (pixels.known()) {
+        place(column, pixels.width, event.x, event.sub_x);
+        place(row, pixels.height, event.y, event.sub_y);
+    } else {
+        // A report without a position.
+        if (column < 1 || row < 1) return {length, {}};
+        event.x = column - 1;  // terminals count from 1
+        event.y = row - 1;
+    }
     event.shift = (code & 4) != 0;
     event.alt = (code & 8) != 0;
     event.ctrl = (code & 16) != 0;
@@ -226,9 +246,33 @@ ParsedEvent mouse_report(std::string_view text, char letter, std::size_t length)
     return {length, event};
 }
 
+ParsedEvent answer(std::size_t length, Answer what) noexcept {
+    ParsedEvent parsed;
+    parsed.length = length;
+    parsed.answer = what;
+    return parsed;
+}
+
+// "ESC [ ? ... letter": the terminal talking about itself. `text` is what is
+// between the "?" and the letter.
+ParsedEvent private_report(std::string_view text, char letter, std::size_t length) noexcept {
+    // "ESC [ ? ... c": what kind of terminal it is.
+    if (letter == 'c') return answer(length, {.about = Answer::About::itself});
+
+    // "ESC [ ? setting ; state $ y": whether a setting is on (1), off (2),
+    // always on (3), always off (4), or unknown to this terminal (0).
+    std::array<int, 3> numbers{};
+    if (letter != 'y' || !text.ends_with('$')) return {length, {}};
+    text.remove_suffix(1);
+    if (!read_numbers(text, numbers) || numbers[0] != pixel_mouse_setting) return {length, {}};
+    // Always off is as good as unknown: we could not turn it on.
+    const bool usable = numbers[1] >= 1 && numbers[1] <= 3;
+    return answer(length, {.about = Answer::About::pixel_mouse, .yes = usable});
+}
+
 // "ESC [ ... letter": arrows, Home/End, Insert/Delete, Page Up/Down, F1-F12,
-// and the mouse.
-ParsedEvent bracket_sequence(std::string_view bytes) noexcept {
+// the mouse, and the terminal's answers.
+ParsedEvent bracket_sequence(std::string_view bytes, CellSize pixels) noexcept {
     // The Linux console sends F1-F5 as "ESC [ [ A" to "ESC [ [ E".
     if (bytes.size() >= 3 && bytes[2] == '[') {
         if (bytes.size() < 4) return {};
@@ -249,10 +293,18 @@ ParsedEvent bracket_sequence(std::string_view bytes) noexcept {
 
     const std::size_t length = end + 1;
     const char letter = bytes[end];
-    if (bytes[2] == '<') return mouse_report(bytes.substr(3, end - 3), letter, length);
+    if (bytes[2] == '<') return mouse_report(bytes.substr(3, end - 3), letter, length, pixels);
+    if (bytes[2] == '?') return private_report(bytes.substr(3, end - 3), letter, length);
 
     std::array<int, 3> numbers{};
     if (!read_numbers(bytes.substr(2, end - 2), numbers)) return {length, {}};
+
+    // "ESC [ 6 ; height ; width t": the size of a cell in pixels.
+    if (letter == 't') {
+        const CellSize cell{numbers[2], numbers[1]};
+        if (numbers[0] != 6 || !cell.known()) return {length, {}};
+        return answer(length, {.about = Answer::About::cell_size, .cell = cell});
+    }
 
     Key key = Key::none;
     if (letter == '~') {
@@ -282,17 +334,17 @@ ParsedEvent letter_sequence(std::string_view bytes) noexcept {
 }
 
 // Everything that starts with an Escape byte.
-ParsedEvent escape_sequence(std::string_view bytes) noexcept {
+ParsedEvent escape_sequence(std::string_view bytes, CellSize pixels) noexcept {
     if (bytes.size() < 2) return {};
 
     const auto second = static_cast<unsigned char>(bytes[1]);
-    if (second == '[') return bracket_sequence(bytes);
+    if (second == '[') return bracket_sequence(bytes, pixels);
     if (second == 'O') return letter_sequence(bytes);
     // Two Escapes in a row: the first one is the Escape key by itself.
     if (second == escape_byte) return {1, named(Key::escape)};
 
     // Escape and then a key is how terminals send Alt+key.
-    ParsedEvent key = parse_event(bytes.substr(1));
+    ParsedEvent key = parse_event(bytes.substr(1), pixels);
     if (key.length == 0) return {};
     if (key.event) key.event->alt = true;
     return {key.length + 1, key.event};
@@ -300,11 +352,11 @@ ParsedEvent escape_sequence(std::string_view bytes) noexcept {
 
 }  // namespace
 
-ParsedEvent parse_event(std::string_view bytes) noexcept {
+ParsedEvent parse_event(std::string_view bytes, CellSize pixels) noexcept {
     if (bytes.empty()) return {};
 
     const auto first = static_cast<unsigned char>(bytes[0]);
-    if (first == escape_byte) return escape_sequence(bytes);
+    if (first == escape_byte) return escape_sequence(bytes, pixels);
     if (first < 0x20 || first == delete_byte) return {1, control_key(first)};
     return text_key(bytes);
 }
@@ -316,8 +368,36 @@ void EventReader::feed(std::string_view bytes, time_point now) {
 }
 
 std::optional<Event> EventReader::next(time_point now) {
+    if (this->_ready.empty()) return this->read(now);
+
+    const Event event = this->_ready.front();
+    this->_ready.pop_front();
+    return event;
+}
+
+void EventReader::digest(time_point now) {
+    while (const auto event = this->read(now)) this->_ready.push_back(*event);
+}
+
+void EventReader::note(const Answer& answer) noexcept {
+    switch (answer.about) {
+        case Answer::About::pixel_mouse:
+            this->_answers.pixel_mouse = answer.yes;
+            break;
+        case Answer::About::cell_size:
+            this->_cell = answer.cell;
+            break;
+        case Answer::About::itself:
+            this->_answers.itself = true;
+            break;
+    }
+}
+
+// The next event in the bytes that are waiting, taking note of the terminal's
+// answers on the way.
+std::optional<Event> EventReader::read(time_point now) {
     while (!this->_pending.empty()) {
-        ParsedEvent key = parse_event(this->_pending);
+        ParsedEvent key = parse_event(this->_pending, this->_pixels ? this->_cell : CellSize{});
 
         if (key.length == 0) {
             // Only the start of a key. Its rest may still be on the way...
@@ -330,6 +410,7 @@ std::optional<Event> EventReader::next(time_point now) {
         }
 
         this->_pending.erase(0, key.length);
+        if (key.answer) this->note(*key.answer);
         if (key.event) return key.event;
     }
     return std::nullopt;

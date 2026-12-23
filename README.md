@@ -278,6 +278,7 @@ while (screen.open()) {
 | `mouse` | What happened: `press`, `release`, `move`, `scroll_up` or `scroll_down`. |
 | `button` | `left`, `middle` or `right`: the button of a press or release, or the one held during a move. `Button::none` when no button is involved. |
 | `x`, `y` | The cell under the pointer, counted like drawing coordinates. |
+| `sub_x`, `sub_y` | Where inside that cell, from 0 to 1. See [Finer than a cell](#finer-than-a-cell). |
 | `ctrl`, `alt`, `shift` | Held together with the mouse. |
 
 An event is either a key press or a mouse event, never both: for a mouse event `key` is `Key::none`, and for a key press `mouse` is `Mouse::none`. So key checks and mouse checks can sit side by side in one loop, as above.
@@ -297,6 +298,28 @@ while (auto event = screen.poll()) {
 ```
 
 Mouse events are off at first because, while they are on, the terminal no longer selects text with the mouse by itself. In most terminals holding Shift still selects.
+
+#### Finer than a cell
+
+A terminal normally says only which **cell** the pointer is in. Some terminals can say more, and `mouse_precise()` asks for that. It tells you whether it worked:
+
+```cpp
+if (!screen.mouse_precise()) screen.mouse(true);         // this terminal cannot: whole cells will do
+```
+
+- `true`: mouse events are on, and every event also knows where inside its cell the pointer is.
+- `false`: this terminal cannot do it. Nothing was changed, so mouse events are still off (or still whole cells, if they were on).
+
+Everything above works the same either way; `x` and `y` are still the cell. What you gain is the pixel under the pointer on a [pixel grid](#3-pixels-smooth-shapes):
+
+```cpp
+auto px = screen.pixels();
+if (auto at = px.where(*event)) px.point(at->x, at->y, Color::red);
+```
+
+`px.where()` works without the precise mouse too; it then gives the pixel in the middle of the clicked cell. The raw numbers are in the event as `sub_x` and `sub_y`: `0` is the left (or top) edge of the cell, just under `1` the right (or bottom) edge, and `0.5`, the middle, when the terminal does not say.
+
+`mouse_precise()` asks the terminal a question and waits for the answer, up to half a second in a terminal that does not answer at all. Call it once at the start, not every frame. `screen.mouse(true)` goes back to whole cells and `screen.mouse(false)` turns the mouse off.
 
 ### Bonus: no full screen needed
 
@@ -335,7 +358,8 @@ Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
 | `screen.close()` | Make `open()` return `false`. |
 | `screen.present()` | Show the frame and hold the frame rate. |
 | `screen.poll()` | The next key press or mouse event, or nothing. Never waits. |
-| `screen.mouse(on)` | Turn mouse events on or off. Off at first. |
+| `screen.mouse(on)` | Turn mouse events on or off, with positions in whole cells. Off at first. |
+| `screen.mouse_precise()` | Turn mouse events on with positions finer than a cell. `false`, and nothing changes, when the terminal cannot. |
 | `screen.fps(n)` | Frame rate cap. Default 60, `0` = unlimited. |
 | `screen.dt()` | Seconds since the previous frame. |
 
@@ -355,6 +379,7 @@ Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
 | `split_x(n)`, `split_y(n)` | Split into two panes. |
 | `pixels(mode)` | Get the pixel grid. |
 | `where(event)` | Where on this canvas a mouse event happened, or nothing. |
+| `pixels(mode).where(event)` | The same, as a pixel of the pixel grid. |
 
 **Shapes** — the same calls on a canvas (in cells) and on `Pixels` (in pixels)
 
@@ -396,7 +421,8 @@ Optional arguments always come last, and the style is the last of them — excep
 - The Escape key arrives about 50 ms after it is pressed. Terminals send the named keys as an Escape followed by more, so CLIGE has to wait a moment to tell the two apart.
 - What the terminal does not send cannot be reported: many terminals keep some keys for themselves (F11, Ctrl+Tab), and some combinations look the same to a program (Ctrl+I and Tab, Ctrl+M and Enter).
 - Key and mouse events need the keyboard to be a terminal. If standard input is redirected from a file or a pipe, `poll()` simply never has an event.
-- Mouse positions are whole cells; a terminal does not say where inside a cell the pointer is. Double clicks are not detected for you, and a sideways wheel and extra mouse buttons are not reported.
+- Mouse positions are whole cells unless `mouse_precise()` succeeded. Which terminals can do that differs, and it can change when the program runs inside tmux, screen or over a remote connection, so always look at what it returns.
+- Double clicks are not detected for you, and a sideways wheel and extra mouse buttons are not reported.
 - Mouse reports are turned off again when the screen is gone, also after a crash, so the shell never gets them.
 
 ## Roadmap

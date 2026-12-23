@@ -23,7 +23,13 @@ namespace test {
 
 inline const std::string enter_sequence = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J\x1b[H";
 inline const std::string mouse_on_sequence = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
-inline const std::string mouse_off_sequence = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
+inline const std::string mouse_off_sequence = "\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
+// What mouse_precise() asks: can you report the mouse in pixels, how large is
+// a cell, and what kind of terminal are you?
+inline const std::string mouse_questions = "\x1b[?1016$p\x1b[16t\x1b[c";
+inline const std::string cell_size_question = "\x1b[16t";
+inline const std::string pixel_mouse_on_sequence = "\x1b[?1016h";
+inline const std::string pixel_mouse_off_sequence = "\x1b[?1016l\x1b[?1006h";
 inline const std::string leave_sequence = mouse_off_sequence + "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l";
 inline const std::string frame_begin = "\x1b[?2026h";
 inline const std::string frame_end = "\x1b[?2026l";
@@ -38,10 +44,13 @@ using Program = std::function<int()>;
 // Called in the test each time new output arrives; may talk to the terminal.
 using Watcher = std::function<void(const std::string& output, int terminal)>;
 
-inline void set_size(int terminal, int columns, int rows) {
+// The size in cells and, for a terminal that tells the system, in its own pixels.
+inline void set_size(int terminal, int columns, int rows, int pixels_wide = 0, int pixels_high = 0) {
     struct winsize size {};
     size.ws_col = static_cast<unsigned short>(columns);
     size.ws_row = static_cast<unsigned short>(rows);
+    size.ws_xpixel = static_cast<unsigned short>(pixels_wide);
+    size.ws_ypixel = static_cast<unsigned short>(pixels_high);
     ::ioctl(terminal, TIOCSWINSZ, &size);
 }
 

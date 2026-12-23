@@ -75,7 +75,8 @@ enum class Button {
 /// A key that is held down arrives again and again, as fast as the keyboard
 /// repeats it. Terminals do not say when a key is let go.
 ///
-/// Mouse events only arrive after `screen.mouse(true)`.
+/// Mouse events only arrive after `screen.mouse(true)` or
+/// `screen.mouse_precise()`.
 struct Event {
     Key key = Key::none;
 
@@ -93,6 +94,14 @@ struct Event {
     /// screen. `pane.where(event)` turns it into a position inside a pane.
     int x = 0;
     int y = 0;
+
+    /// Where inside that cell the pointer is: 0 is the cell's left (or top)
+    /// edge, just under 1 its right (or bottom) edge. Terminals normally do
+    /// not say, and then this is the middle of the cell, 0.5. It is the real
+    /// place only after `screen.mouse_precise()` succeeded.
+    /// `pixels.where(event)` turns it into a pixel.
+    float sub_x = 0.5f;
+    float sub_y = 0.5f;
 
     bool ctrl = false;
     bool alt = false;

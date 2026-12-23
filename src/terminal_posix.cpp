@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdlib>
 
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -22,11 +23,16 @@ constexpr char enter_sequence[] = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J\x1b[H";
 // Report the mouse: buttons, movement with a button held, all movement, and
 // positions as plain numbers (so they work beyond column 223).
 constexpr char mouse_on_sequence[] = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
-constexpr char mouse_off_sequence[] = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
+constexpr char mouse_off_sequence[] = "\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
+// Positions in pixels instead of cells, and back. In some terminals turning
+// one way of writing positions off turns them all off, so going back asks
+// for plain numbers again.
+constexpr char pixel_mouse_on_sequence[] = "\x1b[?1016h";
+constexpr char pixel_mouse_off_sequence[] = "\x1b[?1016l\x1b[?1006h";
 // Mouse reports off (whether or not they were on), plain style, line wrap
 // back on, show cursor, back to the normal page.
 constexpr char leave_sequence[] =
-    "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l";
+    "\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l";
 
 // "Please stop": the first one ends the frame loop, a second one stops the
 // program at once.
@@ -202,6 +208,31 @@ void report_mouse(bool on) noexcept {
     } else {
         write_all(mouse_off_sequence, sizeof(mouse_off_sequence) - 1);
     }
+}
+
+void report_mouse_in_pixels(bool on) noexcept {
+    if (!g_active || !g_have_termios) return;
+    if (on) {
+        write_all(pixel_mouse_on_sequence, sizeof(pixel_mouse_on_sequence) - 1);
+    } else {
+        write_all(pixel_mouse_off_sequence, sizeof(pixel_mouse_off_sequence) - 1);
+    }
+}
+
+bool reads_input() noexcept {
+    return g_active && g_have_termios;
+}
+
+void wait_for_input(int milliseconds) noexcept {
+    if (!g_active || !g_have_termios || milliseconds <= 0) return;
+    struct pollfd keyboard {STDIN_FILENO, POLLIN, 0};
+    ::poll(&keyboard, 1, milliseconds);
+}
+
+Size cell_pixels() noexcept {
+    struct winsize window {};
+    if (::ioctl(STDOUT_FILENO, TIOCGWINSZ, &window) != 0 || window.ws_col == 0 || window.ws_row == 0) return {0, 0};
+    return {window.ws_xpixel / window.ws_col, window.ws_ypixel / window.ws_row};
 }
 
 bool quit_requested() noexcept {

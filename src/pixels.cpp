@@ -80,7 +80,29 @@ void set_braille(const detail::Area& area, int x, int y, Color color) {
     detail::put_exact(area, cell_x, cell_y, ch, style);
 }
 
+// A cell is `parts` pixels wide (or tall): which of them is `inside` of the
+// way into the cell?
+int part_of_cell(float inside, int parts) noexcept {
+    if (!(inside > 0.0f)) return 0;  // also when it is not a number at all
+    if (inside >= 1.0f) return parts - 1;
+    return static_cast<int>(inside * static_cast<float>(parts));
+}
+
 }  // namespace
+
+std::optional<Point> Pixels::where(const Event& event) const noexcept {
+    if (event.mouse == Mouse::none) return std::nullopt;
+
+    // The event is in screen cells; make it count from this grid's corner.
+    const long long x = static_cast<long long>(event.x) - this->_area.x;
+    const long long y = static_cast<long long>(event.y) - this->_area.y;
+    if (x < 0 || y < 0 || x >= this->_area.width || y >= this->_area.height) return std::nullopt;
+
+    const int across = this->_mode == PixelMode::braille ? 2 : 1;
+    const int down = this->_mode == PixelMode::braille ? 4 : 2;
+    return Point{static_cast<int>(x) * across + part_of_cell(event.sub_x, across),
+                 static_cast<int>(y) * down + part_of_cell(event.sub_y, down)};
+}
 
 void Pixels::point(int x, int y, Color color) {
     if (x < 0 || y < 0 || x >= this->width() || y >= this->height()) return;

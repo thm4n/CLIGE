@@ -1,5 +1,6 @@
 #include <clige/screen.hpp>
 
+#include <chrono>
 #include <string>
 #include <thread>
 
@@ -11,12 +12,26 @@
 
 namespace clige {
 
+namespace {
+
+// What the terminal has been asked to report about the mouse.
+enum class MouseReports {
+    off,
+    cells,   // positions in whole cells
+    pixels,  // positions in the terminal's own pixels
+};
+
+// How long mouse_precise() waits for a terminal that does not answer.
+constexpr std::chrono::milliseconds answer_patience{500};
+
+}  // namespace
+
 struct Screen::Impl {
     detail::Grid back;         // what the program is drawing
     detail::Grid front;        // what the terminal is showing
     bool front_valid = false;  // false: the terminal must be redrawn from nothing
     bool open = true;
-    bool mouse = false;  // is the terminal reporting the mouse?
+    MouseReports mouse = MouseReports::off;
     detail::ColorMode mode = detail::ColorMode::mono;
     detail::FrameClock clock;
     std::string out;
@@ -30,6 +45,19 @@ struct Screen::Impl {
         this->back.resize(size.width, size.height);
         this->front_valid = false;
         return true;
+    }
+
+    // Hand what was typed, and what the mouse did, to the event reader.
+    void read_input(detail::EventReader::time_point now) {
+        this->typed.clear();
+        detail::terminal::read_input(this->typed);
+        this->events.feed(this->typed, now);
+    }
+
+    // Take the size of a cell from the system, if it knows it.
+    void use_system_cell_size() noexcept {
+        const detail::terminal::Size cell = detail::terminal::cell_pixels();
+        if (cell.width > 0 && cell.height > 0) this->events.cell_size({cell.width, cell.height});
     }
 };
 
@@ -61,6 +89,14 @@ bool Screen::open() {
     if (this->_impl->sync_size()) {
         this->_area.width = this->_impl->back.width;
         this->_area.height = this->_impl->back.height;
+
+        // A new size is also what a new font size looks like from here, and
+        // then the cells are no longer as large as they were. Ask again; the
+        // answer arrives with the keys.
+        if (this->_impl->mouse == MouseReports::pixels) {
+            this->_impl->use_system_cell_size();
+            detail::terminal::write("\x1b[16t");
+        }
     }
     return true;
 }
@@ -94,16 +130,59 @@ std::optional<Event> Screen::poll() {
     Impl& impl = *this->_impl;
     const auto now = detail::EventReader::clock::now();
 
-    impl.typed.clear();
-    detail::terminal::read_input(impl.typed);
-    impl.events.feed(impl.typed, now);
+    impl.read_input(now);
     return impl.events.next(now);
 }
 
 void Screen::mouse(bool on) noexcept {
-    if (on == this->_impl->mouse) return;
-    this->_impl->mouse = on;
-    detail::terminal::report_mouse(on);
+    Impl& impl = *this->_impl;
+    const MouseReports wanted = on ? MouseReports::cells : MouseReports::off;
+    if (wanted == impl.mouse) return;
+
+    if (on && impl.mouse == MouseReports::pixels) {
+        detail::terminal::report_mouse_in_pixels(false);
+    } else {
+        detail::terminal::report_mouse(on);
+    }
+    impl.events.pixel_positions(false);
+    impl.mouse = wanted;
+}
+
+bool Screen::mouse_precise() {
+    Impl& impl = *this->_impl;
+    if (impl.mouse == MouseReports::pixels) return true;
+    if (!detail::terminal::reads_input()) return false;
+
+    // Ask the terminal whether it can report the mouse in pixels and how
+    // large a cell is. The last question is one every terminal answers, so
+    // its answer means the others are in - or are not coming.
+    impl.events.forget_answers();
+    impl.events.cell_size({});
+    detail::terminal::write("\x1b[?1016$p\x1b[16t\x1b[c");
+
+    using clock = detail::EventReader::clock;
+    const auto give_up = clock::now() + answer_patience;
+    for (;;) {
+        const auto now = clock::now();
+        impl.read_input(now);
+        // Keys pressed in the meantime are kept for poll().
+        impl.events.digest(now);
+        if (impl.events.answers().itself || now >= give_up) break;
+
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(give_up - now);
+        detail::terminal::wait_for_input(static_cast<int>(left.count()) + 1);
+    }
+
+    if (!impl.events.answers().pixel_mouse.value_or(false)) return false;
+    if (!impl.events.cell_size().known()) impl.use_system_cell_size();
+    // Pixels cannot be turned into cells without the size of a cell.
+    if (!impl.events.cell_size().known()) return false;
+
+    if (impl.mouse == MouseReports::off) detail::terminal::report_mouse(true);
+    detail::terminal::report_mouse_in_pixels(true);
+    impl.events.pixel_positions(true);
+    impl.mouse = MouseReports::pixels;
+    return true;
 }
 
 void Screen::fps(int limit) noexcept {

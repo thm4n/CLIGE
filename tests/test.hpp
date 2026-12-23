@@ -112,6 +112,13 @@ inline std::string show(const clige::Event& event) {
         out += actions[static_cast<std::size_t>(event.mouse)];
         out += buttons[static_cast<std::size_t>(event.button)];
         out += "@" + std::to_string(event.x) + "," + std::to_string(event.y);
+        // Where inside the cell, when it is not the middle: press-left@3,4+0.25,0.75
+        if (event.sub_x != 0.5f || event.sub_y != 0.5f) {
+            char inside[32];
+            std::snprintf(inside, sizeof(inside), "+%.2f,%.2f", static_cast<double>(event.sub_x),
+                          static_cast<double>(event.sub_y));
+            out += inside;
+        }
         if (event.key != clige::Key::none) out += " and a key";
         return out;
     }
