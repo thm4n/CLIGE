@@ -49,11 +49,14 @@ sudo make install    # install headers and library
 
 The `Makefile` is a thin wrapper around CMake, so you can also use CMake directly.
 
-To see it move, run the tour after `make examples`:
+To see it move, run one of the examples after `make examples`:
 
 ```sh
-./build/examples/tour
+./build/examples/orbit    # a small solar system
+./build/examples/tour     # each kind of drawing, side by side
 ```
+
+Their source is in [`examples/`](examples/); `orbit.cpp` is a good one to read first.
 
 ### Use it from CMake
 
