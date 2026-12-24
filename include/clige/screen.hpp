@@ -3,8 +3,10 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include <clige/canvas.hpp>
+#include <clige/input.hpp>
 
 namespace clige {
 
@@ -38,6 +40,16 @@ public:
 
     /// Show the frame, then wait as needed to hold the frame rate.
     void present();
+
+    /// The next key that was pressed, or nothing when there is none left.
+    /// It never waits. Read them all at the start of each frame:
+    ///
+    ///     while (auto event = screen.poll()) {
+    ///         if (event->key == clige::Key::escape) screen.close();
+    ///     }
+    ///
+    /// Ctrl+C is not a key: it makes `open()` return false.
+    [[nodiscard]] std::optional<Event> poll();
 
     /// Frame rate cap. The default is 60; 0 means unlimited.
     void fps(int limit) noexcept;

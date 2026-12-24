@@ -112,3 +112,25 @@ TEST(text_width_counts_cells_not_bytes) {
     CHECK_EQ(clige::text_width("e\xCC\x81"), 1);  // e + combining accent
     CHECK_EQ(clige::text_width("a\nb"), 2);
 }
+
+TEST(to_utf8_turns_one_character_into_text) {
+    CHECK_EQ(clige::to_utf8(U'a'), "a");
+    CHECK_EQ(clige::to_utf8(U'é'), "é");
+    CHECK_EQ(clige::to_utf8(U'漢'), "漢");
+    CHECK_EQ(clige::to_utf8(U'😀'), "😀");
+}
+
+TEST(to_utf8_of_no_character_is_empty) {
+    // Event::ch is 0 for keys that type nothing, so adding it to a string adds nothing.
+    CHECK_EQ(clige::to_utf8(0), "");
+}
+
+TEST(to_utf8_of_a_number_that_is_not_a_character_is_a_replacement) {
+    CHECK_EQ(clige::to_utf8(0xD800), "\xEF\xBF\xBD");
+    CHECK_EQ(clige::to_utf8(0x110000), "\xEF\xBF\xBD");
+}
+
+TEST(to_utf8_and_text_width_agree) {
+    CHECK_EQ(clige::text_width(clige::to_utf8(U'a')), 1);
+    CHECK_EQ(clige::text_width(clige::to_utf8(U'漢')), 2);
+}

@@ -1,6 +1,7 @@
 # One executable per example: add the file name (without .cpp) to this list.
 set(CLIGE_EXAMPLES
     hello
+    keys
     orbit
     tour
 )

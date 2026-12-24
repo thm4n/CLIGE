@@ -4,7 +4,7 @@
 
 Simple to learn, fast to run, hard to misuse.
 
-> **Status: early.** Drawing (step 1 of the [roadmap](#roadmap)) works on Linux and is covered by unit tests. It has not been tried on macOS yet. Input and widgets are not written, and names may still change.
+> **Status: early.** Drawing and keyboard input (step 1 and the first half of step 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Mouse input and widgets are not written, and names may still change.
 
 ```cpp
 #include <clige.hpp>
@@ -54,6 +54,7 @@ To see it move, run one of the examples after `make examples`:
 ```sh
 ./build/examples/orbit    # a small solar system
 ./build/examples/tour     # each kind of drawing, side by side
+./build/examples/keys     # move a ball, type text, see which keys arrive
 ```
 
 Their source is in [`examples/`](examples/); `orbit.cpp` is a good one to read first.
@@ -70,7 +71,7 @@ target_link_libraries(my_app PRIVATE clige::clige)
 
 If CLIGE is installed on the system, `find_package(clige REQUIRED)` works in place of the `FetchContent` lines.
 
-## The five ideas
+## The six ideas
 
 The examples below assume `using clige::Color;` so colors read as `Color::red`.
 
@@ -214,6 +215,41 @@ void draw_health(clige::Canvas& where, int hp) {
 }
 ```
 
+### 6. The keyboard
+
+`screen.poll()` hands you the keys that were pressed, one at a time, and nothing when there are none left. It never waits. Read them all at the start of each frame:
+
+```cpp
+using clige::Key;
+
+while (screen.open()) {
+    while (auto event = screen.poll()) {
+        if (event->key == Key::escape) screen.close();     // a named key
+        if (event->key == Key::left)   --x;
+        if (event->ch == U'q')         screen.close();     // a typed character
+        if (event->ctrl && event->ch == U's') save();      // Ctrl+S
+    }
+
+    screen.clear();
+    // ... draw ...
+    screen.present();
+}
+```
+
+An event has five fields:
+
+| Field | Meaning |
+|---|---|
+| `key` | Which key: `Key::character` for a key that types something, otherwise its name. |
+| `ch` | The character that was typed, for `Key::character`; `0` for every other key. |
+| `ctrl`, `alt`, `shift` | Held together with the key. |
+
+Named keys: `enter`, `escape`, `tab`, `backspace`, `insert`, `delete_`, `home`, `end`, `page_up`, `page_down`, `up`, `down`, `left`, `right`, `f1` to `f12`.
+
+Typed characters arrive as Unicode, with Shift already applied: Shift+A is `U'A'`, and `é` or `漢` is one event. To collect typed text in a string, use `text += clige::to_utf8(event->ch);`.
+
+A key that is held down arrives again and again, at the keyboard's repeat rate. Terminals do not report a key being let go, so there is no "is this key down right now".
+
 ### Bonus: no full screen needed
 
 For a command line tool that just wants to print a picture or a chart and move on, draw into a buffer and print it like normal output:
@@ -238,6 +274,7 @@ Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
 | `Canvas` | The common base of the three above — anything you can draw on. |
 | `Pixels` | A finer drawing grid over a canvas, returned by `pixels()`. |
 | `Color`, `Style` | How things look. |
+| `Event`, `Key` | One key press, and which key it was. |
 
 **Screen only**
 
@@ -245,7 +282,9 @@ Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
 |---|---|
 | `Screen screen;` | Take over the terminal. Restored automatically. |
 | `screen.open()` | `true` until the program is asked to quit. |
+| `screen.close()` | Make `open()` return `false`. |
 | `screen.present()` | Show the frame and hold the frame rate. |
+| `screen.poll()` | The next key press, or nothing. Never waits. |
 | `screen.fps(n)` | Frame rate cap. Default 60, `0` = unlimited. |
 | `screen.dt()` | Seconds since the previous frame. |
 
@@ -284,6 +323,14 @@ The `…` is what the shape is drawn with:
 
 Optional arguments always come last, and the style is the last of them — except `box`, where the border kind follows the style.
 
+**Text helpers**
+
+| Call | Does |
+|---|---|
+| `clige::text_width(str)` | How many cells a UTF-8 string takes on screen. |
+| `clige::to_utf8(ch)` | One character as UTF-8 text. |
+| `clige::print(buffer)` | Print a buffer like normal output, no screen needed. |
+
 ## Good to know
 
 - Coordinates are whole numbers, start at 0, and grow right and down.
@@ -292,18 +339,25 @@ Optional arguments always come last, and the style is the last of them — excep
 - Use one `Screen` at a time, from one thread. Creating a second one while the first exists throws `clige::Error`.
 - Ctrl+C makes `screen.open()` return false so your loop ends normally. A second Ctrl+C stops the program at once. Either way, and also after a crash, the terminal is put back.
 - Wide characters (CJK, emoji) take two cells; `clige::text_width(str)` tells you how many cells a string needs. Character widths are a close approximation of the Unicode tables, and combining marks (accents added as separate characters) are not drawn.
-- Keyboard input is not read yet (roadmap step 2); typed keys are simply not shown while a screen is up.
+- While a screen is up, typed keys are not shown by the terminal; they only go to `screen.poll()`. Keys you never read are thrown away when the screen is gone, so they do not end up in the shell.
+- Ctrl+C is not a key event: it ends the loop, as above. Every other Ctrl combination is one, including Ctrl+Z, Ctrl+S and Ctrl+Q, which do not stop or pause the program while a screen is up. Ctrl+\ stops the program at once.
+- The Escape key arrives about 50 ms after it is pressed. Terminals send the named keys as an Escape followed by more, so CLIGE has to wait a moment to tell the two apart.
+- What the terminal does not send cannot be reported: many terminals keep some keys for themselves (F11, Ctrl+Tab), and some combinations look the same to a program (Ctrl+I and Tab, Ctrl+M and Enter).
+- Key events need the keyboard to be a terminal. If standard input is redirected from a file or a pipe, `poll()` simply never has a key.
+- The mouse is not read yet (the second half of roadmap step 2).
 
 ## Roadmap
 
 CLIGE is built in steps. Each step is usable on its own.
 
-- [x] **Step 1 — Drawing.** Everything on this page: screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
-- [ ] **Step 2 — Input.** Keyboard, mouse and resize events, read from the same frame loop.
+- [x] **Step 1 — Drawing.** Screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
+- [ ] **Step 2 — Input.** Read from the same frame loop.
+  - [x] Keyboard. Done on Linux.
+  - [ ] Mouse: clicks, movement and the wheel, as more kinds of `Event`.
 - [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables.
 - [ ] **Later — Windows.** Same API, no code changes for users.
 
-A taste of where steps 2 and 3 are heading (not final):
+A taste of where step 3 is heading (not final):
 
 ```cpp
 while (screen.open()) {

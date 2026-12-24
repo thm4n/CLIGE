@@ -11,5 +11,6 @@
 #include <clige/canvas.hpp>
 #include <clige/color.hpp>
 #include <clige/core.hpp>
+#include <clige/input.hpp>
 #include <clige/pixels.hpp>
 #include <clige/screen.hpp>

@@ -118,12 +118,28 @@ void enter() {
 
     g_quit = 0;
 
-    // Stop the terminal from printing typed keys over the picture.
     g_have_termios = 0;
     if (::isatty(STDIN_FILENO) == 1 && ::tcgetattr(STDIN_FILENO, &g_saved_termios) == 0) {
-        struct termios quiet = g_saved_termios;
-        quiet.c_lflag &= ~static_cast<tcflag_t>(ECHO);
-        ::tcsetattr(STDIN_FILENO, TCSANOW, &quiet);
+        struct termios keys = g_saved_termios;
+        // Typed keys are not printed over the picture, and they arrive one by
+        // one as they are pressed instead of a line at a time after Enter.
+        keys.c_lflag &= ~static_cast<tcflag_t>(ECHO | ICANON | IEXTEN);
+        // Every key arrives: Ctrl+S and Ctrl+Q do not pause the output, and
+        // Enter and characters outside ASCII are not dropped or cut down,
+        // even if an earlier program left the terminal set up that way.
+        keys.c_iflag &= ~static_cast<tcflag_t>(IXON | IGNCR | ISTRIP);
+        // Ctrl+Z is a key too. Stopping the program here would leave the
+        // shell with a terminal that is still taken over.
+        keys.c_cc[VSUSP] = _POSIX_VDISABLE;
+#ifdef VDSUSP
+        keys.c_cc[VDSUSP] = _POSIX_VDISABLE;
+#endif
+        // Reading never waits: it returns what was typed, or nothing.
+        keys.c_cc[VMIN] = 0;
+        keys.c_cc[VTIME] = 0;
+        // Ctrl+C and Ctrl+\ stay signals (ISIG), so a stuck program can
+        // always be stopped.
+        ::tcsetattr(STDIN_FILENO, TCSANOW, &keys);
         g_have_termios = 1;
     }
 
@@ -156,6 +172,20 @@ Size size() noexcept {
 
 void write(std::string_view bytes) noexcept {
     write_all(bytes.data(), bytes.size());
+}
+
+void read_input(std::string& bytes) {
+    if (!g_active || !g_have_termios) return;
+
+    char chunk[256];
+    for (;;) {
+        const ssize_t count = ::read(STDIN_FILENO, chunk, sizeof(chunk));
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return;  // nothing more was typed
+
+        bytes.append(chunk, static_cast<std::size_t>(count));
+        if (static_cast<std::size_t>(count) < sizeof(chunk)) return;
+    }
 }
 
 bool quit_requested() noexcept {
