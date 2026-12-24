@@ -119,4 +119,17 @@ void append_utf8(std::string& out, char32_t ch) {
     }
 }
 
+std::u32string characters_of(std::string_view text) {
+    std::u32string characters;
+    std::size_t index = 0;
+    while (index < text.size()) characters += decode_utf8(text, index);
+    return characters;
+}
+
+std::string utf8_of(std::u32string_view characters) {
+    std::string text;
+    for (const char32_t ch : characters) append_utf8(text, ch);
+    return text;
+}
+
 }  // namespace clige::detail

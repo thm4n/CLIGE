@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -179,6 +180,60 @@ struct List {
     bool handle(const Event& event);
 
     /// Draw it from the top row of `canvas` down.
+    void draw(Canvas& canvas);
+
+    /// The same, for a pane made on the spot.
+    void draw(Canvas&& canvas) { this->draw(canvas); }
+};
+
+/// One line of text to type in, with a cursor.
+///
+///     clige::Input name{.placeholder = "Your name"};
+///
+///     if (name.handle(*event)) greet(name.text);   // Enter
+///     name.draw(field);
+///
+/// Keys: typing puts characters in at the cursor; Backspace and Delete take
+/// them out; Left, Right, Home and End move the cursor; Enter makes
+/// `handle()` return true. Mouse: a click puts the cursor where you clicked.
+///
+/// It is one row high: it uses the top row of the canvas it is given. Text
+/// that is longer than the row scrolls sideways, so the cursor stays in view.
+struct Input {
+    /// What was typed, as UTF-8. Set it to fill the field in.
+    std::string text{};
+
+    /// Where the cursor is: how many characters are in front of it. It
+    /// starts after the last character, and is kept inside the text.
+    int cursor = std::numeric_limits<int>::max();
+
+    /// Shown dimmed while the field is empty, to say what belongs in it.
+    std::string placeholder{};
+
+    /// A character to show in place of every typed one, for passwords:
+    /// `.mask = U'•'`. `text` still holds what was typed. 0 means no mask.
+    char32_t mask = 0;
+
+    /// Whether it takes the keyboard. The mouse works either way. The
+    /// cursor is only shown while this is true.
+    bool focused = true;
+
+    /// How the field looks, over its whole row. Underlined by default, so
+    /// that an empty field can be seen.
+    Style style{.underline = true};
+
+    /// The first character that is shown, when the text is longer than the
+    /// row. It follows the cursor by itself.
+    int left = 0;
+
+    /// Where it was last drawn. `draw()` sets this and `handle()` reads it,
+    /// to tell which character a click is on. It is not a setting.
+    Pane drawn{};
+
+    /// Give it a key press or a mouse event. True when Enter was pressed.
+    bool handle(const Event& event);
+
+    /// Draw it on the top row of `canvas`.
     void draw(Canvas& canvas);
 
     /// The same, for a pane made on the spot.

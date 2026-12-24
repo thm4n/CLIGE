@@ -4,7 +4,7 @@
 
 Simple to learn, fast to run, hard to misuse.
 
-> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Of the [widgets](#widgets-step-3-being-built), `Label`, `ProgressBar`, `Menu` and `List` work; the others are designed but not written, and names may still change.
+> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Of the [widgets](#widgets-step-3-being-built), `Label`, `ProgressBar`, `Menu`, `List` and `Input` work; `Table` is designed but not written, and its names may still change.
 
 ```cpp
 #include <clige.hpp>
@@ -56,7 +56,7 @@ To see it move, run one of the examples after `make examples`:
 ./build/examples/tour     # each kind of drawing, side by side
 ./build/examples/keys     # move a ball, type text, see which keys arrive
 ./build/examples/paint    # paint with the mouse
-./build/examples/widgets  # labels, progress bars, a menu and a list
+./build/examples/widgets  # labels, progress bars, a menu, a list, a text field
 ```
 
 Their source is in [`examples/`](examples/); `orbit.cpp` is a good one to read first.
@@ -334,7 +334,7 @@ clige::print(chart);
 
 ## Widgets (step 3, being built)
 
-> **Being built.** `Label`, `ProgressBar`, `Menu` and `List` work and are covered by unit tests. `Input`, `Table` and `focus()` are not built yet: what follows is their design, written down first so that it is cheap to change. Their names may still change.
+> **Being built.** `Label`, `ProgressBar`, `Menu`, `List` and `Input` work and are covered by unit tests. `Table` and `focus()` are not built yet: what follows is their design, written down first so that it is cheap to change. Their names may still change.
 
 Widgets are ready-made pieces for what most programs need: a line of text, a progress bar, a menu, a field to type in, a table. They are built on the seven ideas above and add three rules:
 
@@ -426,11 +426,11 @@ Keys: Up, Down, Page Up, Page Down, Home, End move the selection; Enter picks. K
 
 With no rows at all nothing is selected and nothing can be picked: `handle()` returns `false`.
 
-Until `focus()` is built, two widgets on one screen share the keyboard by hand: set `focused` on the one that should have it, as [`examples/widgets.cpp`](examples/widgets.cpp) does.
+Until `focus()` is built, several widgets on one screen share the keyboard by hand: set `focused` on the one that should have it, as [`examples/widgets.cpp`](examples/widgets.cpp) does.
 
 ### Input
 
-One line of text with a cursor.
+One line of text with a cursor. It is one row high: it uses the top row of its pane.
 
 ```cpp
 clige::Input name{.placeholder = "Your name"};
@@ -444,13 +444,17 @@ name.draw(field);
 | Field | Meaning |
 |---|---|
 | `text` | What was typed, as UTF-8. Set it to fill the field in. |
-| `cursor` | Where the cursor is, counted in characters. Kept inside the text by itself. |
+| `cursor` | Where the cursor is: how many characters are in front of it. It starts after the last character, and is kept inside the text by itself. |
 | `placeholder` | Shown dimmed while the field is empty. |
-| `mask` | A character to show in place of every typed one, for passwords: `.mask = U'•'`. |
-| `focused` | Whether it takes the keyboard. |
-| `style` | How it looks. |
+| `mask` | A character to show in place of every typed one, for passwords: `.mask = U'•'`. `text` still holds what was typed. |
+| `focused` | Whether it takes the keyboard (`true` by default). The cursor is only shown while it does; the mouse works either way. |
+| `style` | How the field looks, over its whole row. Underlined by default, so that an empty field can be seen. |
+| `left` | The first character that is shown, when the text is longer than the field. It follows the cursor by itself. |
+| `drawn` | Where it was last drawn. `draw()` sets it; it is not a setting. |
 
-Keys: typing inserts at the cursor; Backspace and Delete remove; Left, Right, Home, End move the cursor; Enter makes `handle()` return `true`. A click puts the cursor where you clicked. Text longer than the field scrolls sideways so the cursor stays in view.
+Keys: typing inserts at the cursor; Backspace and Delete remove; Left, Right, Home, End move the cursor; Enter makes `handle()` return `true`. Keys held with Ctrl or Alt are left for your program, and so are Up, Down, Tab and Esc. A click puts the cursor where you clicked. Text longer than the field scrolls sideways so the cursor stays in view.
+
+The cursor is the cell it is on with its colors swapped; it does not blink. There is no selecting, copying or pasting inside the field: what your terminal pastes arrives as typed characters.
 
 ### Table
 
@@ -581,6 +585,9 @@ Optional arguments always come last, and the style is the last of them — excep
 | `List{.items, .selected, .focused, .style, .highlight}` | Many rows, scrolling, with a scroll bar. Keep it outside the frame loop. |
 | `menu.handle(event)` / `list.handle(event)` → `bool` | Give it a key press or a mouse event. `true` when a row was picked; `selected` is that row. |
 | `menu.draw(canvas)` / `list.draw(canvas)` | Draw the rows from the top of the canvas down, and remember where for the mouse. |
+| `Input{.text, .cursor, .placeholder, .mask, .focused, .style}` | One line to type in. Keep it outside the frame loop. |
+| `input.handle(event)` → `bool` | Give it a key press or a mouse event. `true` when Enter was pressed; `text` is what was typed. |
+| `input.draw(canvas)` | Draw the field on the top row of the canvas, and remember where for the mouse. |
 
 **Text helpers**
 
@@ -613,7 +620,7 @@ CLIGE is built in steps. Each step is usable on its own.
 
 - [x] **Step 1 — Drawing.** Screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
 - [x] **Step 2 — Input.** Keyboard and mouse, read from the same frame loop. Done on Linux; macOS still to be tried.
-- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. `Label`, `ProgressBar`, `Menu` and `List` are built, the others designed: see [Widgets](#widgets-step-3-being-built).
+- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. `Label`, `ProgressBar`, `Menu`, `List` and `Input` are built, `Table` and `focus()` designed: see [Widgets](#widgets-step-3-being-built).
 - [ ] **Later — Windows.** Same API, no code changes for users.
 
 ## License

@@ -19,6 +19,7 @@ set(CLIGE_TESTS
     progress_bar
     menu
     list
+    input_field
 )
 
 foreach(name IN LISTS CLIGE_TESTS)

@@ -1,7 +1,5 @@
 #include "text_fit.hpp"
 
-#include <cstddef>
-
 #include "unicode.hpp"
 
 namespace clige::detail {
@@ -25,15 +23,16 @@ std::u32string cut_line(std::u32string_view line, int width) {
     return row;
 }
 
+std::u32string fitted(std::string_view text, int width) {
+    std::u32string line = characters_of(text);
+    if (width_of(line) > width) line = cut_line(line, width);
+    return line;
+}
+
 void put_fitted(Canvas& canvas, int x, int y, std::string_view text, int width, const Style& style) {
     if (width <= 0) return;
 
-    std::u32string line;
-    std::size_t index = 0;
-    while (index < text.size()) line += decode_utf8(text, index);
-    if (width_of(line) > width) line = cut_line(line, width);
-
-    for (const char32_t ch : line) {
+    for (const char32_t ch : fitted(text, width)) {
         canvas.put(x, y, ch, style);
         x += char_width(ch);
     }

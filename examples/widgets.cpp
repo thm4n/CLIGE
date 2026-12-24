@@ -1,7 +1,8 @@
-// The widgets that exist so far: labels, progress bars, a menu and a list.
-// Pick a color in the menu and a word in the list, with the keyboard or the
-// mouse, and the bars change. Tab moves the keyboard between the two. Resize
-// the terminal while it runs to see the text wrap again. Esc or Ctrl+C quits.
+// The widgets that exist so far: labels, progress bars, a menu, a list and a
+// field to type in. Pick a color in the menu and a word in the list, or type
+// a word of your own and press Enter, and the bars change. Tab moves the
+// keyboard from one to the next, and so does a click. Resize the terminal
+// while it runs to see the text wrap again. Esc or Ctrl+C quits.
 
 #include <clige.hpp>
 
@@ -85,27 +86,38 @@ int main() {
     clige::Menu colors{.items = {"Green", "Cyan", "Magenta", "Orange", "Yellow"}};
     clige::List words{.items = {"building", "loading",  "copying",  "packing",  "sending", "testing",
                                 "linking",  "saving",   "sorting",  "counting", "waiting", "thinking",
-                                "drawing",  "painting", "cleaning", "checking"},
-                      .focused = false};
+                                "drawing",  "painting", "cleaning", "checking"}};
+    clige::Input typing{.placeholder = "a word of your own, then Enter"};
 
     Color color = bar_colors[0];
     std::string word = words.items[0];
+
+    // Which of the three has the keyboard: 0 the menu, 1 the list, 2 the field.
+    int keyboard = 0;
+    const auto give_the_keyboard = [&] {
+        colors.focused = keyboard == 0;
+        words.focused = keyboard == 1;
+        typing.focused = keyboard == 2;
+    };
+    give_the_keyboard();
 
     float time = 0;
     while (screen.open()) {
         while (auto event = screen.poll()) {
             if (event->key == clige::Key::escape) screen.close();
 
-            // The keyboard goes to one of the two: Tab moves it, and so does a click.
-            if (event->key == clige::Key::tab) colors.focused = !colors.focused;
+            // Tab moves the keyboard to the next one (Shift+Tab to the one before), and so does a click.
+            if (event->key == clige::Key::tab) keyboard = (keyboard + (event->shift ? 2 : 1)) % 3;
             if (event->mouse == clige::Mouse::press) {
-                if (colors.drawn.where(*event)) colors.focused = true;
-                if (words.drawn.where(*event)) colors.focused = false;
+                if (colors.drawn.where(*event)) keyboard = 0;
+                if (words.drawn.where(*event)) keyboard = 1;
+                if (typing.drawn.where(*event)) keyboard = 2;
             }
-            words.focused = !colors.focused;
+            give_the_keyboard();
 
             if (colors.handle(*event)) color = bar_colors[static_cast<std::size_t>(colors.selected)];
             if (words.handle(*event)) word = words.items[static_cast<std::size_t>(words.selected)];
+            if (typing.handle(*event) && !typing.text.empty()) word = typing.text;
         }
         time += screen.dt();
 
@@ -114,6 +126,7 @@ int main() {
         auto [title, rest] = screen.split_y(1);
         auto [body, footer] = rest.split_y(-1);
         auto [left, right] = body.split_x(body.width() / 2);
+        auto [bars, input_box] = right.split_y(-3);
         auto [labels, choices] = left.split_y(left.height() / 2);
         auto [menu_box, list_box] = choices.split_x(choices.width() / 2);
 
@@ -121,17 +134,18 @@ int main() {
               .align = Align::center,
               .style = {.fg = Color::black, .bg = Color::cyan, .bold = true}}
             .draw(title);
-        Label{.text = "Tab: menu or list   Enter or a click: pick   Esc: quit",
+        Label{.text = "Tab: next widget   Enter or a click: pick   Esc: quit",
               .align = Align::right,
               .style = {.dim = true}}
             .draw(footer);
 
         draw_labels(labels);
-        draw_bars(right, time, color, word);
+        draw_bars(bars, time, color, word);
 
         // The one that has the keyboard gets the brighter frame.
         colors.draw(framed(menu_box, " Menu ", colors.focused ? Color::yellow : Color::gray));
         words.draw(framed(list_box, " List ", words.focused ? Color::yellow : Color::gray));
+        typing.draw(framed(input_box, " Input ", typing.focused ? Color::yellow : Color::gray));
 
         screen.present();
     }

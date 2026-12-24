@@ -38,6 +38,7 @@ add_library(clige
     src/canvas.cpp
     src/events.cpp
     src/grid.cpp
+    src/input_field.cpp
     src/label.cpp
     src/pixels.cpp
     src/progress_bar.cpp
