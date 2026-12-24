@@ -4,7 +4,7 @@
 
 Simple to learn, fast to run, hard to misuse.
 
-> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Widgets are not written, and names may still change.
+> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Widgets are not written, only [designed](#widgets-step-3-planned), and names may still change.
 
 ```cpp
 #include <clige.hpp>
@@ -331,6 +331,167 @@ chart.pixels(clige::PixelMode::braille).line(0, 39, 79, 0, Color::green);
 clige::print(chart);
 ```
 
+## Widgets (step 3, planned)
+
+> **Planned, not built yet.** This is the design, written down first so that it is cheap to change. Names may still change.
+
+Widgets are ready-made pieces for what most programs need: a line of text, a progress bar, a menu, a field to type in, a table. They are built on the seven ideas above and add three rules:
+
+1. **A widget is a plain value that you keep.** Make it once, outside the frame loop. Its fields are its settings and its state, so you read and change them whenever you like: `bar.value = 0.7f`, `menu.selected`, `name.text`.
+2. **`draw(canvas)` draws it**, filling the canvas it is given. A widget has no position or size of its own: give it a [pane](#5-panes-and-buffers-more-than-one-drawing-area).
+3. **`handle(event)` gives it a key press or a mouse event.** It returns `true` when the user made a choice: picked a row, or pressed Enter in a field.
+
+```cpp
+clige::Menu menu{.items = {"New game", "Options", "Quit"}};
+
+screen.mouse(true);                                      // optional: widgets work with the keyboard alone
+while (screen.open()) {
+    while (auto event = screen.poll()) {
+        if (menu.handle(*event)) start(menu.selected);   // Enter or a click picked a row
+    }
+
+    screen.clear();
+    auto [side, rest] = screen.split_x(20);
+    menu.draw(side);
+    screen.present();
+}
+```
+
+A widget takes mouse events in the place where it was last drawn, so `handle()` needs no position.
+
+| Widget | What it is | `handle()` returns `true` when |
+|---|---|---|
+| `Label` | Text: aligned, wrapped. | (has no `handle`) |
+| `ProgressBar` | How far along something is. | (has no `handle`) |
+| `Menu` | A few rows to pick one from. | A row was picked: Enter, or a click on it. |
+| `List` | Many rows, scrolling, one of them selected. | The selected row was picked: Enter, or a click on it. |
+| `Input` | One line to type in. | Enter was pressed. |
+| `Table` | Rows and columns with titles, scrolling. | As for `List`. |
+
+### Label and ProgressBar
+
+These two only show something, so they can also be made on the spot:
+
+```cpp
+clige::Label{.text = "Paused", .align = clige::Align::center, .style = {.bold = true}}.draw(header);
+
+clige::ProgressBar{.value = 0.4f}.draw(status);
+clige::ProgressBar{.value = loaded / total, .text = "loading", .color = Color::green}.draw(status);
+```
+
+| `Label` field | Meaning |
+|---|---|
+| `text` | What to show. Line breaks in it start a new row. |
+| `align` | `Align::left` (default), `Align::center` or `Align::right`. |
+| `wrap` | `true` (default): a line that is too long continues on the next row, broken between words. `false`: it is cut, and ends with `…`. |
+| `style` | How it looks. |
+
+| `ProgressBar` field | Meaning |
+|---|---|
+| `value` | From `0` (empty) to `1` (full). Anything outside is treated as the nearest end. |
+| `text` | Drawn in the middle of the bar. Empty by default. |
+| `color` | The filled part. |
+| `back` | The part that is still empty. |
+
+The end of the bar moves in eighths of a cell, so it grows smoothly even when it is short.
+
+### Menu and List
+
+Both show rows and keep one of them selected. A `Menu` is for a few choices: a single click picks. A `List` is for many rows: it scrolls, a click only selects, and Enter (or a click on the selected row) picks.
+
+```cpp
+clige::List files{.items = names};                       // names: std::vector<std::string>
+
+while (auto event = screen.poll()) {
+    if (files.handle(*event)) open(files.items[files.selected]);
+}
+preview(files.selected);                                 // the selected row is always there to read
+files.draw(sidebar);
+```
+
+| Field | Meaning |
+|---|---|
+| `items` | The rows, as text. Change them whenever you like. |
+| `selected` | Which row is selected, counted from 0. Kept inside the list by itself. |
+| `focused` | Whether it takes the keyboard. See [Several widgets](#several-widgets-who-gets-the-keys). |
+| `style` | How the rows look. |
+| `highlight` | How the selected row looks. |
+
+Keys: Up, Down, Page Up, Page Down, Home, End move the selection; Enter picks. Mouse: a click selects (and in a `Menu`, picks); the wheel scrolls a `List`. A `List` whose rows do not all fit shows a scroll bar on its right edge.
+
+### Input
+
+One line of text with a cursor.
+
+```cpp
+clige::Input name{.placeholder = "Your name"};
+
+while (auto event = screen.poll()) {
+    if (name.handle(*event)) greet(name.text);           // Enter
+}
+name.draw(field);
+```
+
+| Field | Meaning |
+|---|---|
+| `text` | What was typed, as UTF-8. Set it to fill the field in. |
+| `cursor` | Where the cursor is, counted in characters. Kept inside the text by itself. |
+| `placeholder` | Shown dimmed while the field is empty. |
+| `mask` | A character to show in place of every typed one, for passwords: `.mask = U'•'`. |
+| `focused` | Whether it takes the keyboard. |
+| `style` | How it looks. |
+
+Keys: typing inserts at the cursor; Backspace and Delete remove; Left, Right, Home, End move the cursor; Enter makes `handle()` return `true`. A click puts the cursor where you clicked. Text longer than the field scrolls sideways so the cursor stays in view.
+
+### Table
+
+Rows and columns, with a title row that stays in place while the rows scroll.
+
+```cpp
+clige::Table table{
+    .columns = {{"Name"}, {"Size", 8, clige::Align::right}, {"Changed", 12}},
+    .rows = {{"README.md", "14 kB", "today"}, {"main.cpp", "2 kB", "yesterday"}},
+};
+
+while (auto event = screen.poll()) {
+    if (table.handle(*event)) open(table.rows[table.selected][0]);
+}
+table.draw(content);
+```
+
+A column is `{title, width, align}`. A `width` of `0` (the default) means "share what is left": the columns without a width divide the remaining space equally.
+
+| Field | Meaning |
+|---|---|
+| `columns` | The columns, left to right. |
+| `rows` | The rows: one text per column. A row that is too short gets empty cells. |
+| `selected` | Which row is selected, counted from 0. |
+| `focused` | Whether it takes the keyboard. |
+| `style` | How the rows look. |
+| `header` | How the title row looks. |
+| `highlight` | How the selected row looks. |
+
+Keys and mouse work as in a `List`.
+
+### Several widgets: who gets the keys
+
+Every widget takes the mouse where it was drawn. The keyboard goes only to widgets whose `focused` is `true`, which is the default, so a single widget just works. With several, say which one starts with the keys, and let `clige::focus()` move it:
+
+```cpp
+clige::Input name{.placeholder = "Name"};
+clige::Input email{.placeholder = "Email", .focused = false};
+clige::Menu buttons{.items = {"Save", "Cancel"}, .focused = false};
+
+while (auto event = screen.poll()) {
+    clige::focus(*event, name, email, buttons);          // Tab, Shift+Tab, or a click on one of them
+    name.handle(*event);
+    email.handle(*event);
+    if (buttons.handle(*event)) buttons.selected == 0 ? save(name.text, email.text) : screen.close();
+}
+```
+
+`focus()` takes the widgets in the order Tab should visit them. A focused widget shows it: an `Input` shows its cursor, and a `Menu`, `List` or `Table` shows its selected row in full color (dimmed while it is not focused).
+
 ## API at a glance
 
 Everything lives in namespace `clige` and comes from `#include <clige.hpp>`.
@@ -431,22 +592,8 @@ CLIGE is built in steps. Each step is usable on its own.
 
 - [x] **Step 1 — Drawing.** Screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
 - [x] **Step 2 — Input.** Keyboard and mouse, read from the same frame loop. Done on Linux; macOS still to be tried.
-- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables.
+- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. Designed, not built: see [Widgets](#widgets-step-3-planned).
 - [ ] **Later — Windows.** Same API, no code changes for users.
-
-A taste of where step 3 is heading (not final):
-
-```cpp
-while (screen.open()) {
-    while (auto event = screen.poll()) {
-        if (event->key == clige::Key::escape) screen.close();
-    }
-
-    screen.clear();
-    clige::ProgressBar{.value = 0.4f}.draw(status);
-    screen.present();
-}
-```
 
 ## License
 
