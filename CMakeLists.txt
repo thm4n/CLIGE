@@ -44,6 +44,7 @@ add_library(clige
     src/progress_bar.cpp
     src/rows.cpp
     src/screen.cpp
+    src/table.cpp
     src/terminal_posix.cpp
     src/text_fit.cpp
     src/unicode.cpp

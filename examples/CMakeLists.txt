@@ -6,6 +6,7 @@ set(CLIGE_EXAMPLES
     paint
     tour
     widgets
+    table
 )
 
 foreach(example IN LISTS CLIGE_EXAMPLES)

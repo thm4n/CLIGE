@@ -20,6 +20,7 @@ set(CLIGE_TESTS
     menu
     list
     input_field
+    table
 )
 
 foreach(name IN LISTS CLIGE_TESTS)

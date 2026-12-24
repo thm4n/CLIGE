@@ -4,7 +4,7 @@
 
 Simple to learn, fast to run, hard to misuse.
 
-> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Of the [widgets](#widgets-step-3-being-built), `Label`, `ProgressBar`, `Menu`, `List` and `Input` work; `Table` is designed but not written, and its names may still change.
+> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. The [widgets](#widgets-step-3-being-built) `Label`, `ProgressBar`, `Menu`, `List`, `Input` and `Table` work too; `focus()`, which moves the keyboard between them, is designed but not written.
 
 ```cpp
 #include <clige.hpp>
@@ -57,6 +57,7 @@ To see it move, run one of the examples after `make examples`:
 ./build/examples/keys     # move a ball, type text, see which keys arrive
 ./build/examples/paint    # paint with the mouse
 ./build/examples/widgets  # labels, progress bars, a menu, a list, a text field
+./build/examples/table    # a table that filters as you type
 ```
 
 Their source is in [`examples/`](examples/); `orbit.cpp` is a good one to read first.
@@ -334,7 +335,7 @@ clige::print(chart);
 
 ## Widgets (step 3, being built)
 
-> **Being built.** `Label`, `ProgressBar`, `Menu`, `List` and `Input` work and are covered by unit tests. `Table` and `focus()` are not built yet: what follows is their design, written down first so that it is cheap to change. Their names may still change.
+> **Being built.** `Label`, `ProgressBar`, `Menu`, `List`, `Input` and `Table` work and are covered by unit tests. `focus()` is not built yet: what is said about it below is its design, written down first so that it is cheap to change.
 
 Widgets are ready-made pieces for what most programs need: a line of text, a progress bar, a menu, a field to type in, a table. They are built on the seven ideas above and add three rules:
 
@@ -472,19 +473,23 @@ while (auto event = screen.poll()) {
 table.draw(content);
 ```
 
-A column is `{title, width, align}`. A `width` of `0` (the default) means "share what is left": the columns without a width divide the remaining space equally.
+A column is a `clige::Column`: `{title, width, align}`. A `width` of `0` (the default) means "share what is left": the columns without a width divide the remaining space equally. There is one empty cell between two columns. Columns that do not fit are cut off on the right.
 
 | Field | Meaning |
 |---|---|
 | `columns` | The columns, left to right. |
-| `rows` | The rows: one text per column. A row that is too short gets empty cells. |
-| `selected` | Which row is selected, counted from 0. |
-| `focused` | Whether it takes the keyboard. |
-| `style` | How the rows look. |
-| `header` | How the title row looks. |
-| `highlight` | How the selected row looks. |
+| `rows` | The rows: one text per column. A row that is too short gets empty cells. A text that is too long for its column is cut, and ends with `…`. |
+| `selected` | Which row is selected, counted from 0. Kept inside the rows there are by itself. |
+| `focused` | Whether it takes the keyboard (`true` by default). The mouse works either way. |
+| `style` | How the rows look. With a `bg`, the room below the titles is filled with it. |
+| `header` | How the title row looks, from edge to edge. Bold and underlined by default. |
+| `highlight` | How the selected row looks: a bar from edge to edge. Reversed colors by default. While not focused the bar is gray. |
+| `top` | The first row that is shown. It follows the selected row by itself. |
+| `drawn` | Where it was last drawn, title row included. `draw()` sets it; it is not a setting. |
 
-Keys and mouse work as in a `List`.
+Keys and mouse work as in a `List`, and so does the scroll bar. A click on the title row does nothing. A table whose columns all have an empty title has no title row.
+
+[`examples/table.cpp`](examples/table.cpp) puts an `Input` above a `Table` and filters the rows as you type.
 
 ### Several widgets: who gets the keys
 
@@ -588,6 +593,10 @@ Optional arguments always come last, and the style is the last of them — excep
 | `Input{.text, .cursor, .placeholder, .mask, .focused, .style}` | One line to type in. Keep it outside the frame loop. |
 | `input.handle(event)` → `bool` | Give it a key press or a mouse event. `true` when Enter was pressed; `text` is what was typed. |
 | `input.draw(canvas)` | Draw the field on the top row of the canvas, and remember where for the mouse. |
+| `Table{.columns, .rows, .selected, .focused, .style, .header, .highlight}` | Rows and columns under a title row, scrolling. Keep it outside the frame loop. |
+| `Column{title, width, align}` | One column of a table. A `width` of 0 shares the room that is left. |
+| `table.handle(event)` → `bool` | Give it a key press or a mouse event. `true` when the selected row was picked. |
+| `table.draw(canvas)` | Draw the titles and the rows, and remember where for the mouse. |
 
 **Text helpers**
 
@@ -620,7 +629,7 @@ CLIGE is built in steps. Each step is usable on its own.
 
 - [x] **Step 1 — Drawing.** Screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
 - [x] **Step 2 — Input.** Keyboard and mouse, read from the same frame loop. Done on Linux; macOS still to be tried.
-- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. `Label`, `ProgressBar`, `Menu`, `List` and `Input` are built, `Table` and `focus()` designed: see [Widgets](#widgets-step-3-being-built).
+- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. `Label`, `ProgressBar`, `Menu`, `List`, `Input` and `Table` are built; `focus()` is designed: see [Widgets](#widgets-step-3-being-built).
 - [ ] **Later — Windows.** Same API, no code changes for users.
 
 ## License

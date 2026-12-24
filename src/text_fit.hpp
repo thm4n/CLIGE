@@ -7,6 +7,7 @@
 
 #include <clige/canvas.hpp>
 #include <clige/color.hpp>
+#include <clige/widgets.hpp>
 
 namespace clige::detail {
 
@@ -20,8 +21,10 @@ std::u32string cut_line(std::u32string_view line, int width);
 // needs more is cut and ends with "…".
 std::u32string fitted(std::string_view text, int width);
 
-// Draw one line of UTF-8 text at (x, y) in at most `width` cells. Text that
-// needs more is cut and ends with "…".
-void put_fitted(Canvas& canvas, int x, int y, std::string_view text, int width, const Style& style);
+// Draw one line of UTF-8 text in the `width` cells that start at (x, y). Text
+// that needs more is cut and ends with "…"; text that needs less goes to the
+// side `align` says.
+void put_fitted(Canvas& canvas, int x, int y, std::string_view text, int width, const Style& style,
+                Align align = Align::left);
 
 }  // namespace clige::detail

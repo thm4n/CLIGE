@@ -29,10 +29,15 @@ std::u32string fitted(std::string_view text, int width) {
     return line;
 }
 
-void put_fitted(Canvas& canvas, int x, int y, std::string_view text, int width, const Style& style) {
+void put_fitted(Canvas& canvas, int x, int y, std::string_view text, int width, const Style& style, Align align) {
     if (width <= 0) return;
 
-    for (const char32_t ch : fitted(text, width)) {
+    const std::u32string line = fitted(text, width);
+    const int left_over = width - width_of(line);
+    if (align == Align::center) x += left_over / 2;
+    if (align == Align::right) x += left_over;
+
+    for (const char32_t ch : line) {
         canvas.put(x, y, ch, style);
         x += char_width(ch);
     }

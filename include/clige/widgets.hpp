@@ -240,4 +240,83 @@ struct Input {
     void draw(Canvas&& canvas) { this->draw(canvas); }
 };
 
+/// One column of a `Table`: `{title, width, align}`.
+///
+///     {"Name"}                             // shares the room that is left
+///     {"Size", 8, clige::Align::right}     // 8 cells wide, texts to the right
+struct Column {
+    /// Shown in the title row.
+    std::string title{};
+
+    /// How many cells wide. 0 means: share what the columns with a width
+    /// leave over, equally with the other columns that say 0.
+    int width = 0;
+
+    /// Where the title and the texts go in the column.
+    Align align = Align::left;
+};
+
+/// Rows and columns, with a title row that stays in place while the rows
+/// scroll.
+///
+///     clige::Table table{
+///         .columns = {{"Name"}, {"Size", 8, clige::Align::right}},
+///         .rows = {{"README.md", "14 kB"}, {"main.cpp", "2 kB"}},
+///     };
+///
+///     if (table.handle(*event)) open(table.rows[table.selected][0]);
+///     table.draw(content);
+///
+/// Keys and mouse work as in a `List`: the arrow and page keys move the
+/// selection, Enter picks the selected row, a click selects a row and a
+/// click on the selected row picks it, the wheel scrolls.
+struct Table {
+    /// The columns, left to right, with one empty cell between them.
+    /// Columns that do not fit are cut off on the right.
+    std::vector<Column> columns{};
+
+    /// The rows: one text per column. A row with fewer texts leaves the
+    /// rest of its cells empty. A text that is too long for its column is
+    /// cut, and ends with "…".
+    std::vector<std::vector<std::string>> rows{};
+
+    /// Which row is selected, counted from 0. It is kept inside the rows
+    /// there are, so it is always safe to use as an index while there are any.
+    int selected = 0;
+
+    /// Whether it takes the keyboard. The mouse works either way. While it is
+    /// false the bar of the selected row is gray.
+    bool focused = true;
+
+    /// How the rows look. With a `bg`, the room below the titles is filled
+    /// with it.
+    Style style{};
+
+    /// How the title row looks, from edge to edge. Bold and underlined by
+    /// default. A table whose columns have no titles has no title row.
+    Style header{.bold = true, .underline = true};
+
+    /// How the selected row looks.
+    Style highlight{.reverse = true};
+
+    /// The first row that is shown. It follows the selected row by itself,
+    /// and the wheel moves it.
+    int top = 0;
+
+    /// Where it was last drawn, title row included. `draw()` sets this and
+    /// `handle()` reads it, to tell which row a click is on. It is not a
+    /// setting.
+    Pane drawn{};
+
+    /// Give it a key press or a mouse event. True when the user picked the
+    /// selected row: Enter, or a click on it.
+    bool handle(const Event& event);
+
+    /// Draw the titles on the top row of `canvas` and the rows below it.
+    void draw(Canvas& canvas);
+
+    /// The same, for a pane made on the spot.
+    void draw(Canvas&& canvas) { this->draw(canvas); }
+};
+
 }  // namespace clige
