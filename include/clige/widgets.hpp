@@ -7,13 +7,26 @@
 //
 // `draw(canvas)` fills the canvas it is given. A widget has no position or
 // size of its own: give it a pane.
+//
+// A widget the user can work with is kept outside the frame loop, because
+// its fields are also its state. `handle(event)` gives it a key press or a
+// mouse event, and returns true when the user made a choice:
+//
+//     clige::Menu menu{.items = {"New game", "Options", "Quit"}};
+//     ...
+//     while (auto event = screen.poll()) {
+//         if (menu.handle(*event)) start(menu.selected);
+//     }
+//     menu.draw(side);
 
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include <clige/canvas.hpp>
 #include <clige/color.hpp>
+#include <clige/input.hpp>
 
 namespace clige {
 
@@ -74,6 +87,102 @@ struct ProgressBar {
 
     /// The same, for a pane made on the spot.
     void draw(Canvas&& canvas) const { this->draw(canvas); }
+};
+
+/// A few rows to pick one from.
+///
+///     clige::Menu menu{.items = {"New game", "Options", "Quit"}};
+///
+///     if (menu.handle(*event)) start(menu.selected);   // in the event loop
+///     menu.draw(side);                                 // when drawing
+///
+/// Keys: Up, Down, Page Up, Page Down, Home and End move the selection, and
+/// Enter picks the selected row. Mouse: a click on a row selects and picks
+/// it; the wheel scrolls when the rows do not all fit.
+struct Menu {
+    /// The rows, as UTF-8 text. Change them whenever you like. A row that is
+    /// too long is cut, and ends with "…".
+    std::vector<std::string> items{};
+
+    /// Which row is selected, counted from 0. It is kept inside the rows
+    /// there are, so it is always safe to use as an index while there are any.
+    int selected = 0;
+
+    /// Whether it takes the keyboard. The mouse works either way. While it is
+    /// false the bar of the selected row is gray.
+    bool focused = true;
+
+    /// How the rows look. With a `bg`, the whole canvas is filled with it.
+    Style style{};
+
+    /// How the selected row looks.
+    Style highlight{.reverse = true};
+
+    /// The first row that is shown, when the rows do not all fit. It follows
+    /// the selected row by itself.
+    int top = 0;
+
+    /// Where it was last drawn. `draw()` sets this and `handle()` reads it,
+    /// to tell which row a click is on. It is not a setting.
+    Pane drawn{};
+
+    /// Give it a key press or a mouse event. True when the user picked a
+    /// row: Enter, or a click on one. `selected` is that row.
+    bool handle(const Event& event);
+
+    /// Draw it from the top row of `canvas` down.
+    void draw(Canvas& canvas);
+
+    /// The same, for a pane made on the spot.
+    void draw(Canvas&& canvas) { this->draw(canvas); }
+};
+
+/// Many rows, one of them selected. It scrolls, and shows a scroll bar on its
+/// right edge when the rows do not all fit.
+///
+///     clige::List files{.items = names};
+///
+///     if (files.handle(*event)) open(files.items[files.selected]);
+///     files.draw(sidebar);
+///
+/// Keys: as for a `Menu`. Mouse: a click on a row selects it, and a click on
+/// the row that is already selected picks it; the wheel scrolls.
+struct List {
+    /// The rows, as UTF-8 text. Change them whenever you like. A row that is
+    /// too long is cut, and ends with "…".
+    std::vector<std::string> items{};
+
+    /// Which row is selected, counted from 0. It is kept inside the rows
+    /// there are, so it is always safe to use as an index while there are any.
+    int selected = 0;
+
+    /// Whether it takes the keyboard. The mouse works either way. While it is
+    /// false the bar of the selected row is gray.
+    bool focused = true;
+
+    /// How the rows look. With a `bg`, the whole canvas is filled with it.
+    Style style{};
+
+    /// How the selected row looks.
+    Style highlight{.reverse = true};
+
+    /// The first row that is shown. It follows the selected row by itself,
+    /// and the wheel moves it.
+    int top = 0;
+
+    /// Where it was last drawn. `draw()` sets this and `handle()` reads it,
+    /// to tell which row a click is on. It is not a setting.
+    Pane drawn{};
+
+    /// Give it a key press or a mouse event. True when the user picked the
+    /// selected row: Enter, or a click on it.
+    bool handle(const Event& event);
+
+    /// Draw it from the top row of `canvas` down.
+    void draw(Canvas& canvas);
+
+    /// The same, for a pane made on the spot.
+    void draw(Canvas&& canvas) { this->draw(canvas); }
 };
 
 }  // namespace clige

@@ -17,6 +17,8 @@ set(CLIGE_TESTS
     precise_mouse
     label
     progress_bar
+    menu
+    list
 )
 
 foreach(name IN LISTS CLIGE_TESTS)

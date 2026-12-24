@@ -4,7 +4,7 @@
 
 Simple to learn, fast to run, hard to misuse.
 
-> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Of the [widgets](#widgets-step-3-being-built), `Label` and `ProgressBar` work; the others are designed but not written, and names may still change.
+> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Of the [widgets](#widgets-step-3-being-built), `Label`, `ProgressBar`, `Menu` and `List` work; the others are designed but not written, and names may still change.
 
 ```cpp
 #include <clige.hpp>
@@ -56,7 +56,7 @@ To see it move, run one of the examples after `make examples`:
 ./build/examples/tour     # each kind of drawing, side by side
 ./build/examples/keys     # move a ball, type text, see which keys arrive
 ./build/examples/paint    # paint with the mouse
-./build/examples/widgets  # labels and progress bars
+./build/examples/widgets  # labels, progress bars, a menu and a list
 ```
 
 Their source is in [`examples/`](examples/); `orbit.cpp` is a good one to read first.
@@ -334,7 +334,7 @@ clige::print(chart);
 
 ## Widgets (step 3, being built)
 
-> **Being built.** `Label` and `ProgressBar` work and are covered by unit tests. `Menu`, `List`, `Input` and `Table` are not built yet: what follows is their design, written down first so that it is cheap to change. Their names may still change.
+> **Being built.** `Label`, `ProgressBar`, `Menu` and `List` work and are covered by unit tests. `Input`, `Table` and `focus()` are not built yet: what follows is their design, written down first so that it is cheap to change. Their names may still change.
 
 Widgets are ready-made pieces for what most programs need: a line of text, a progress bar, a menu, a field to type in, a table. They are built on the seven ideas above and add three rules:
 
@@ -414,13 +414,19 @@ files.draw(sidebar);
 
 | Field | Meaning |
 |---|---|
-| `items` | The rows, as text. Change them whenever you like. |
-| `selected` | Which row is selected, counted from 0. Kept inside the list by itself. |
-| `focused` | Whether it takes the keyboard. See [Several widgets](#several-widgets-who-gets-the-keys). |
-| `style` | How the rows look. |
-| `highlight` | How the selected row looks. |
+| `items` | The rows, as text. Change them whenever you like. A row that is too long is cut, and ends with `…`. |
+| `selected` | Which row is selected, counted from 0. Kept inside the rows there are by itself, so it is safe to use as an index while there are any. |
+| `focused` | Whether it takes the keyboard (`true` by default). The mouse works either way. See [Several widgets](#several-widgets-who-gets-the-keys). |
+| `style` | How the rows look. With a `bg`, the whole pane is filled with it. |
+| `highlight` | How the selected row looks: a bar from edge to edge. Reversed colors by default. While not focused the bar is gray. |
+| `top` | The first row that is shown, when the rows do not all fit. It follows the selected row by itself. |
+| `drawn` | Where it was last drawn. `draw()` sets it; it is not a setting. Handy to ask whether a click was on the widget: `if (files.drawn.where(*event))`. |
 
-Keys: Up, Down, Page Up, Page Down, Home, End move the selection; Enter picks. Mouse: a click selects (and in a `Menu`, picks); the wheel scrolls a `List`. A `List` whose rows do not all fit shows a scroll bar on its right edge.
+Keys: Up, Down, Page Up, Page Down, Home, End move the selection; Enter picks. Keys held with Ctrl or Alt are left for your program. Mouse: a click selects (and in a `Menu`, picks); the wheel scrolls by one row, and takes the selected row along when it would leave the view. A `List` whose rows do not all fit shows a scroll bar on its right edge.
+
+With no rows at all nothing is selected and nothing can be picked: `handle()` returns `false`.
+
+Until `focus()` is built, two widgets on one screen share the keyboard by hand: set `focused` on the one that should have it, as [`examples/widgets.cpp`](examples/widgets.cpp) does.
 
 ### Input
 
@@ -493,7 +499,7 @@ while (auto event = screen.poll()) {
 }
 ```
 
-`focus()` takes the widgets in the order Tab should visit them. A focused widget shows it: an `Input` shows its cursor, and a `Menu`, `List` or `Table` shows its selected row in full color (dimmed while it is not focused).
+`focus()` takes the widgets in the order Tab should visit them. A focused widget shows it: an `Input` shows its cursor, and a `Menu`, `List` or `Table` shows its selected row in full color (in gray while it is not focused).
 
 ## API at a glance
 
@@ -571,6 +577,10 @@ Optional arguments always come last, and the style is the last of them — excep
 | `Label{.text, .align, .wrap, .style}.draw(canvas)` | Text, aligned and wrapped, from the top row of the canvas down. |
 | `ProgressBar{.value, .text, .color, .back}.draw(canvas)` | A bar over the whole canvas, filled from the left up to `value` (0 to 1). |
 | `Align` | `left`, `center` or `right`. |
+| `Menu{.items, .selected, .focused, .style, .highlight}` | A few rows to pick one from. Keep it outside the frame loop. |
+| `List{.items, .selected, .focused, .style, .highlight}` | Many rows, scrolling, with a scroll bar. Keep it outside the frame loop. |
+| `menu.handle(event)` / `list.handle(event)` → `bool` | Give it a key press or a mouse event. `true` when a row was picked; `selected` is that row. |
+| `menu.draw(canvas)` / `list.draw(canvas)` | Draw the rows from the top of the canvas down, and remember where for the mouse. |
 
 **Text helpers**
 
@@ -603,7 +613,7 @@ CLIGE is built in steps. Each step is usable on its own.
 
 - [x] **Step 1 — Drawing.** Screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
 - [x] **Step 2 — Input.** Keyboard and mouse, read from the same frame loop. Done on Linux; macOS still to be tried.
-- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. `Label` and `ProgressBar` are built, the others designed: see [Widgets](#widgets-step-3-being-built).
+- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. `Label`, `ProgressBar`, `Menu` and `List` are built, the others designed: see [Widgets](#widgets-step-3-being-built).
 - [ ] **Later — Windows.** Same API, no code changes for users.
 
 ## License

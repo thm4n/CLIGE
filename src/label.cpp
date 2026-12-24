@@ -6,18 +6,12 @@
 #include <string_view>
 #include <vector>
 
+#include "text_fit.hpp"
 #include "unicode.hpp"
 
 namespace clige {
 
 namespace {
-
-// How many cells these characters take.
-int width_of(std::u32string_view text) noexcept {
-    int width = 0;
-    for (const char32_t ch : text) width += detail::char_width(ch);
-    return width;
-}
 
 // The text as lines of characters. A line break starts a new line.
 // (Characters that cannot be drawn stay in: they take no room, and drawing
@@ -34,20 +28,6 @@ std::vector<std::u32string> lines_of(std::string_view text) {
         }
     }
     return lines;
-}
-
-// A line that is too long for `width` cells: its start, ending with "…".
-std::u32string cut_line(std::u32string_view line, int width) {
-    std::u32string row;
-    int used = 0;
-    for (const char32_t ch : line) {
-        const int ch_width = detail::char_width(ch);
-        if (used + ch_width > width - 1) break;  // one cell is kept for the "…"
-        row += ch;
-        used += ch_width;
-    }
-    row += U'…';
-    return row;
 }
 
 // Break a line into rows of at most `width` cells and add them to `rows`.
@@ -98,14 +78,14 @@ void Label::draw(Canvas& canvas) const {
         if (this->wrap) {
             wrap_line(line, width, rows);
         } else {
-            rows.push_back(width_of(line) > width ? cut_line(line, width) : line);
+            rows.push_back(detail::width_of(line) > width ? detail::cut_line(line, width) : line);
         }
     }
 
     const int shown = static_cast<int>(std::min(rows.size(), static_cast<std::size_t>(height)));
     for (int y = 0; y < shown; ++y) {
         const std::u32string& row = rows[static_cast<std::size_t>(y)];
-        const int left_over = width - width_of(row);
+        const int left_over = width - detail::width_of(row);
 
         int x = 0;
         if (this->align == Align::center) x = left_over / 2;

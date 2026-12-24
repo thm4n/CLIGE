@@ -41,8 +41,10 @@ add_library(clige
     src/label.cpp
     src/pixels.cpp
     src/progress_bar.cpp
+    src/rows.cpp
     src/screen.cpp
     src/terminal_posix.cpp
+    src/text_fit.cpp
     src/unicode.cpp
 )
 add_library(clige::clige ALIAS clige)
