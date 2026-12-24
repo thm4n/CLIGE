@@ -13,6 +13,8 @@ set(CLIGE_TESTS
     screen
     keys
     input
+    mouse
+    precise_mouse
 )
 
 foreach(name IN LISTS CLIGE_TESTS)

@@ -94,12 +94,34 @@ inline std::string show(clige::Key key) {
     return index < sizeof(names) / sizeof(names[0]) ? names[index] : "?";
 }
 
-// A key press as text: left, ctrl+shift+left, 'a', ctrl+'s', U+00E9.
+inline std::string show(clige::Point point) {
+    return "(" + std::to_string(point.x) + ", " + std::to_string(point.y) + ")";
+}
+
+// An event as text. Keys: left, ctrl+shift+left, 'a', ctrl+'s', U+00E9.
+// Mouse: press-left@3,4  move@3,4  move-left@3,4  scroll_up@3,4  ctrl+press-right@0,0
 inline std::string show(const clige::Event& event) {
     std::string out;
     if (event.ctrl) out += "ctrl+";
     if (event.alt) out += "alt+";
     if (event.shift) out += "shift+";
+
+    if (event.mouse != clige::Mouse::none) {
+        static const char* const actions[] = {"none", "press", "release", "move", "scroll_up", "scroll_down"};
+        static const char* const buttons[] = {"", "-left", "-middle", "-right"};
+        out += actions[static_cast<std::size_t>(event.mouse)];
+        out += buttons[static_cast<std::size_t>(event.button)];
+        out += "@" + std::to_string(event.x) + "," + std::to_string(event.y);
+        // Where inside the cell, when it is not the middle: press-left@3,4+0.25,0.75
+        if (event.sub_x != 0.5f || event.sub_y != 0.5f) {
+            char inside[32];
+            std::snprintf(inside, sizeof(inside), "+%.2f,%.2f", static_cast<double>(event.sub_x),
+                          static_cast<double>(event.sub_y));
+            out += inside;
+        }
+        if (event.key != clige::Key::none) out += " and a key";
+        return out;
+    }
 
     const bool printable = event.ch >= 0x20 && event.ch < 0x7F;
     char code[16];

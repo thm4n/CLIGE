@@ -41,8 +41,9 @@ public:
     /// Show the frame, then wait as needed to hold the frame rate.
     void present();
 
-    /// The next key that was pressed, or nothing when there is none left.
-    /// It never waits. Read them all at the start of each frame:
+    /// The next thing the user did - a key press or a mouse event - or
+    /// nothing when there is none left. It never waits. Read them all at the
+    /// start of each frame:
     ///
     ///     while (auto event = screen.poll()) {
     ///         if (event->key == clige::Key::escape) screen.close();
@@ -50,6 +51,28 @@ public:
     ///
     /// Ctrl+C is not a key: it makes `open()` return false.
     [[nodiscard]] std::optional<Event> poll();
+
+    /// Turn mouse events on or off. They are off at first, because while
+    /// they are on the terminal no longer selects text with the mouse (in
+    /// most terminals holding Shift still does).
+    ///
+    /// Positions are whole cells. `mouse(true)` also goes back to that after
+    /// `mouse_precise()`.
+    void mouse(bool on) noexcept;
+
+    /// Turn mouse events on with positions finer than a cell, so that
+    /// `pixels.where(event)` is the very pixel under the pointer. Only some
+    /// terminals can do this, so look at the answer:
+    ///
+    ///     if (!screen.mouse_precise()) screen.mouse(true);   // whole cells will do
+    ///
+    /// True: mouse events are on and precise. False: this terminal cannot
+    /// do it, and nothing was changed - mouse events are as they were.
+    ///
+    /// It asks the terminal and waits for the answer, which takes a moment
+    /// (up to half a second in a terminal that does not answer at all). Call
+    /// it once at the start, not every frame.
+    [[nodiscard]] bool mouse_precise();
 
     /// Frame rate cap. The default is 60; 0 means unlimited.
     void fps(int limit) noexcept;

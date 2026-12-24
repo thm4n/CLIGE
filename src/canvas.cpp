@@ -173,6 +173,16 @@ Pixels Canvas::pixels(PixelMode mode) {
     return Pixels{this->_area, mode};
 }
 
+std::optional<Point> Canvas::where(const Event& event) const noexcept {
+    if (event.mouse == Mouse::none) return std::nullopt;
+
+    // The event is in screen cells; make it count from this canvas's corner.
+    const long long x = static_cast<long long>(event.x) - this->_area.x;
+    const long long y = static_cast<long long>(event.y) - this->_area.y;
+    if (x < 0 || y < 0 || x >= this->_area.width || y >= this->_area.height) return std::nullopt;
+    return Point{static_cast<int>(x), static_cast<int>(y)};
+}
+
 // ---- Canvas: shapes --------------------------------------------------------
 
 void Canvas::point(int x, int y, char32_t ch, Style style) {

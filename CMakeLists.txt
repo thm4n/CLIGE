@@ -36,8 +36,8 @@ endif()
 add_library(clige
     src/ansi.cpp
     src/canvas.cpp
+    src/events.cpp
     src/grid.cpp
-    src/keys.cpp
     src/pixels.cpp
     src/screen.cpp
     src/terminal_posix.cpp

@@ -3,6 +3,7 @@ set(CLIGE_EXAMPLES
     hello
     keys
     orbit
+    paint
     tour
 )
 

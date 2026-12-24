@@ -2,13 +2,13 @@
 
 #include <chrono>
 
-#include "keys.hpp"
+#include "events.hpp"
 #include "test.hpp"
 
 using clige::Event;
 using clige::Key;
-using clige::detail::KeyReader;
-using clige::detail::parse_key;
+using clige::detail::EventReader;
+using clige::detail::parse_event;
 using namespace std::string_view_literals;
 
 // The Escape byte, kept apart so a letter after it is not read as part of the number.
@@ -16,8 +16,8 @@ using namespace std::string_view_literals;
 
 namespace {
 
-const KeyReader::time_point start{};
-const KeyReader::time_point after_waiting = start + KeyReader::patience;
+const EventReader::time_point start{};
+const EventReader::time_point after_waiting = start + EventReader::patience;
 
 Event key(Key which) {
     Event event;
@@ -47,7 +47,7 @@ Event shift(Event event) {
     return event;
 }
 
-std::vector<Event> all(KeyReader& reader, KeyReader::time_point now) {
+std::vector<Event> all(EventReader& reader, EventReader::time_point now) {
     std::vector<Event> events;
     while (const auto event = reader.next(now)) events.push_back(*event);
     return events;
@@ -55,14 +55,14 @@ std::vector<Event> all(KeyReader& reader, KeyReader::time_point now) {
 
 // The keys that are there the moment the bytes arrive.
 std::vector<Event> keys(std::string_view bytes) {
-    KeyReader reader;
+    EventReader reader;
     reader.feed(bytes, start);
     return all(reader, start);
 }
 
 // The keys once nothing more has arrived for a while.
 std::vector<Event> keys_after_waiting(std::string_view bytes) {
-    KeyReader reader;
+    EventReader reader;
     reader.feed(bytes, start);
     return all(reader, after_waiting);
 }
@@ -93,7 +93,7 @@ TEST(characters_outside_ascii_are_one_key_each) {
 }
 
 TEST(a_character_split_over_two_reads_is_put_together) {
-    KeyReader reader;
+    EventReader reader;
     reader.feed("\xE6\x97", start);  // the first two bytes of 日
     CHECK_EQ(all(reader, start), Events{});
     reader.feed("\xA5", start);
@@ -223,7 +223,7 @@ TEST(the_escape_key_is_an_escape_byte_with_nothing_after_it) {
 }
 
 TEST(escape_waits_exactly_as_long_as_it_has_to) {
-    KeyReader reader;
+    EventReader reader;
     reader.feed(ESC, start);
     CHECK_EQ(all(reader, after_waiting - std::chrono::milliseconds(1)), Events{});
     CHECK_EQ(all(reader, after_waiting), (Events{key(Key::escape)}));
@@ -235,7 +235,7 @@ TEST(escape_twice_is_two_escape_keys) {
 }
 
 TEST(escape_and_a_letter_typed_later_are_two_keys) {
-    KeyReader reader;
+    EventReader reader;
     reader.feed(ESC, start);
     CHECK_EQ(all(reader, after_waiting), (Events{key(Key::escape)}));
     reader.feed("a", after_waiting);
@@ -249,7 +249,7 @@ TEST(keys_after_an_escape_key_are_not_lost) {
 // ---- keys that arrive in pieces, and things that are not keys ------------------------------------
 
 TEST(a_named_key_split_over_reads_is_put_together) {
-    KeyReader reader;
+    EventReader reader;
     reader.feed(ESC, start);
     CHECK_EQ(all(reader, start), Events{});
     reader.feed("[1;", start);
@@ -259,7 +259,7 @@ TEST(a_named_key_split_over_reads_is_put_together) {
 }
 
 TEST(waiting_starts_again_when_more_bytes_arrive) {
-    KeyReader reader;
+    EventReader reader;
     reader.feed(ESC, start);
     reader.feed("[", after_waiting - std::chrono::milliseconds(1));
     CHECK_EQ(all(reader, after_waiting), Events{});  // the rest only just started to arrive
@@ -275,7 +275,6 @@ TEST(a_started_key_that_never_ends_falls_apart_into_its_bytes) {
 TEST(things_that_are_not_keys_are_skipped) {
     CHECK_EQ(keys(ESC "[?1;2c" "a"), (Events{ch(U'a')}));     // the terminal describing itself
     CHECK_EQ(keys(ESC "[I" "a"), (Events{ch(U'a')}));         // the window got the focus
-    CHECK_EQ(keys(ESC "[<0;10;5M" "a"), (Events{ch(U'a')}));  // a mouse click
     CHECK_EQ(keys(ESC "[200~" "a"), (Events{ch(U'a')}));      // the start of a paste
     CHECK_EQ(keys(ESC "[99~" "a"), (Events{ch(U'a')}));
     CHECK_EQ(keys(ESC "[5;7R" "a"), (Events{ch(U'a')}));      // a cursor position, not F3
@@ -304,31 +303,31 @@ TEST(a_mix_of_everything) {
 // ---- the reader itself ---------------------------------------------------------------------------
 
 TEST(nothing_typed_means_no_key) {
-    KeyReader reader;
+    EventReader reader;
     CHECK(!reader.next(start).has_value());
     reader.feed("", start);
     CHECK(!reader.next(after_waiting).has_value());
 }
 
 TEST(a_key_is_handed_out_once) {
-    KeyReader reader;
+    EventReader reader;
     reader.feed("a", start);
     CHECK_EQ(reader.next(start), std::optional<Event>(ch(U'a')));
     CHECK(!reader.next(start).has_value());
     CHECK(!reader.next(after_waiting).has_value());
 }
 
-TEST(parse_key_says_how_many_bytes_the_key_took) {
-    CHECK_EQ(parse_key("ab").length, std::size_t{1});
-    CHECK_EQ(parse_key("日x").length, std::size_t{3});
-    CHECK_EQ(parse_key(ESC "[1;5C" "x").length, std::size_t{6});
-    CHECK_EQ(parse_key(ESC "a" "x").length, std::size_t{2});
+TEST(parse_event_says_how_many_bytes_the_key_took) {
+    CHECK_EQ(parse_event("ab").length, std::size_t{1});
+    CHECK_EQ(parse_event("日x").length, std::size_t{3});
+    CHECK_EQ(parse_event(ESC "[1;5C" "x").length, std::size_t{6});
+    CHECK_EQ(parse_event(ESC "a" "x").length, std::size_t{2});
 }
 
-TEST(parse_key_takes_no_bytes_when_the_key_is_not_whole) {
-    CHECK_EQ(parse_key("").length, std::size_t{0});
-    CHECK_EQ(parse_key(ESC).length, std::size_t{0});
-    CHECK_EQ(parse_key(ESC "[1;").length, std::size_t{0});
-    CHECK_EQ(parse_key(ESC "O").length, std::size_t{0});
-    CHECK_EQ(parse_key("\xE6\x97").length, std::size_t{0});
+TEST(parse_event_takes_no_bytes_when_the_key_is_not_whole) {
+    CHECK_EQ(parse_event("").length, std::size_t{0});
+    CHECK_EQ(parse_event(ESC).length, std::size_t{0});
+    CHECK_EQ(parse_event(ESC "[1;").length, std::size_t{0});
+    CHECK_EQ(parse_event(ESC "O").length, std::size_t{0});
+    CHECK_EQ(parse_event("\xE6\x97").length, std::size_t{0});
 }

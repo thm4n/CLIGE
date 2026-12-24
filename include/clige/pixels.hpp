@@ -3,10 +3,12 @@
 #pragma once
 
 #include <initializer_list>
+#include <optional>
 #include <span>
 
 #include <clige/color.hpp>
 #include <clige/core.hpp>
+#include <clige/input.hpp>
 
 namespace clige {
 
@@ -24,6 +26,16 @@ public:
     int height() const noexcept { return this->_area.height * (this->_mode == PixelMode::braille ? 4 : 2); }
 
     PixelMode mode() const noexcept { return this->_mode; }
+
+    /// Which pixel of this grid a mouse event happened on - or nothing when
+    /// it happened outside of the grid, or is not a mouse event at all.
+    ///
+    ///     if (auto at = px.where(*event)) px.point(at->x, at->y, Color::red);
+    ///
+    /// A terminal normally only says which cell the pointer is in, and then
+    /// this is the pixel in the middle of that cell. After
+    /// `screen.mouse_precise()` succeeded it is the pixel under the pointer.
+    std::optional<Point> where(const Event& event) const noexcept;
 
     void point(int x, int y, Color color);
     void line(int x0, int y0, int x1, int y1, Color color);

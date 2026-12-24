@@ -6,10 +6,12 @@
 
 namespace clige {
 
-/// A position. Used for polygon corners.
+/// A position. Used for polygon corners and for where the mouse is.
 struct Point {
     int x = 0;
     int y = 0;
+
+    friend constexpr bool operator==(const Point&, const Point&) noexcept = default;
 };
 
 /// Line style of a `box()`.
