@@ -1,10 +1,12 @@
 // The precise mouse: positions finer than a cell. Which bytes carry them,
 // which pixel they land on, and asking a real terminal whether it can do it.
 
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <fcntl.h>
@@ -50,6 +52,10 @@ using test::Watcher;
 #define CANNOT ESC "[?1016;0$y"  // I do not know that setting
 #define CELL_8_16 ESC "[6;16;8t"  // my cells are 8 pixels wide and 16 high
 #define ITSELF ESC "[?62;4c"     // the kind of terminal I am
+// My name and version. A terminal's name starts with "ESC P > |" and ends with "ESC \".
+#define NAMED(name) ESC "P>|" name ESC "\\"
+#define WEZTERM NAMED("WezTerm 20240203-110809-5046fc22")  // known to report the mouse in pixels
+#define XTERM NAMED("XTerm(390)")                          // speaks for itself; its name is not needed
 
 namespace {
 
@@ -117,6 +123,28 @@ Watcher terminal_answering(std::string answers, std::string afterwards = "",
             *asked = true;
             if (before_answering) before_answering(terminal);
             type(terminal, answers);
+        }
+        if (!*done && !afterwards.empty() && contains(output, "ready")) {
+            *done = true;
+            type(terminal, afterwards);
+        }
+    };
+}
+
+// A terminal reached through a go-between, the way a Linux program run from
+// Windows reaches its terminal: the go-between says "no" and "that was all"
+// at once, and what the terminal says for itself (`own_answers`) arrives
+// `late`.
+Watcher terminal_behind_a_go_between(std::string own_answers, std::string afterwards = "",
+                                     std::chrono::milliseconds late = std::chrono::milliseconds(40)) {
+    const auto asked = std::make_shared<bool>(false);
+    const auto done = std::make_shared<bool>(false);
+    return [=](const std::string& output, int terminal) {
+        if (!*asked && contains(output, mouse_questions)) {
+            *asked = true;
+            type(terminal, CANNOT ITSELF);
+            std::this_thread::sleep_for(late);
+            type(terminal, own_answers);
         }
         if (!*done && !afterwards.empty() && contains(output, "ready")) {
             *done = true;
@@ -246,6 +274,120 @@ TEST(old_answers_can_be_forgotten) {
     reader.forget_answers();
     CHECK(!reader.answers().pixel_mouse.has_value());
     CHECK(!reader.answers().itself);
+}
+
+// ---- the terminal's name --------------------------------------------------------------------
+
+namespace {
+
+// Whether a terminal that gives this name counts as one that reports pixels.
+bool known_by_name(const std::string& name) {
+    EventReader reader;
+    reader.feed(ESC "P>|" + name + ESC "\\", start);
+    reader.digest(start);
+    return reader.answers().known_by_name;
+}
+
+}  // namespace
+
+TEST(a_terminal_known_to_report_pixels_is_recognised_by_its_name) {
+    EventReader reader;
+    CHECK(!reader.answers().known_by_name);
+    CHECK(!reader.answers().can_report_pixels());
+    reader.feed(WEZTERM, start);
+    reader.digest(start);
+    CHECK(reader.answers().known_by_name);
+    CHECK(reader.answers().can_report_pixels());
+    // The name says nothing about the other question.
+    CHECK(!reader.answers().pixel_mouse.has_value());
+}
+
+TEST(the_name_counts_even_when_the_other_answer_is_no) {
+    EventReader reader;
+    reader.feed(CANNOT WEZTERM, start);
+    reader.digest(start);
+    CHECK(reader.answers().pixel_mouse == std::optional<bool>(false));
+    CHECK(reader.answers().can_report_pixels());
+}
+
+TEST(a_yes_needs_no_name) {
+    EventReader reader;
+    reader.feed(CAN XTERM, start);
+    reader.digest(start);
+    CHECK(!reader.answers().known_by_name);
+    CHECK(reader.answers().can_report_pixels());
+}
+
+TEST(only_a_wezterm_new_enough_is_known_by_name) {
+    CHECK(known_by_name("WezTerm 20240203-110809-5046fc22"));
+    CHECK(known_by_name("WezTerm 20220319-142410-0fcdea07"));  // the first one that reports pixels
+    CHECK(known_by_name("WezTerm 20991231"));
+    CHECK(!known_by_name("WezTerm 20220318-000000-00000000"));
+    CHECK(!known_by_name("WezTerm 20210203-095643-70a364eb"));
+    CHECK(!known_by_name("WezTerm"));
+    CHECK(!known_by_name("WezTerm "));
+    CHECK(!known_by_name("WezTerm 2024"));
+    CHECK(!known_by_name("WezTerm nightly"));
+    CHECK(!known_by_name("WezTerm 2024x203-110809"));
+    CHECK(!known_by_name("WezTermX 20240203-110809-5046fc22"));
+    CHECK(!known_by_name("wezterm 20240203-110809-5046fc22"));
+    CHECK(!known_by_name(" WezTerm 20240203-110809-5046fc22"));
+}
+
+TEST(other_terminals_are_not_known_by_name) {
+    for (const char* name : {"XTerm(390)", "tmux 3.4", "kitty(0.35.2)", "foot(1.16.2)", "", "20240203"}) {
+        CHECK(!known_by_name(name));
+    }
+}
+
+TEST(a_name_is_not_an_event_and_the_keys_around_it_are_kept) {
+    EventReader reader;
+    reader.feed("a" WEZTERM "b" XTERM "c", start);
+    CHECK_EQ(all(reader), (Events{ch(U'a'), ch(U'b'), ch(U'c')}));
+}
+
+TEST(a_name_split_over_several_reads_is_put_together) {
+    const std::string name = WEZTERM;
+    for (std::size_t cut = 3; cut < name.size(); ++cut) {
+        EventReader reader;
+        reader.feed(name.substr(0, cut), start);
+        reader.digest(start);
+        CHECK(!reader.answers().known_by_name);
+        reader.feed(name.substr(cut) + "x", start);
+        CHECK_EQ(all(reader), (Events{ch(U'x')}));
+        CHECK(reader.answers().known_by_name);
+    }
+}
+
+TEST(escape_and_then_a_capital_p_is_still_alt_p) {
+    Event alt_p = ch(U'P');
+    alt_p.alt = true;
+
+    EventReader reader;
+    reader.feed(ESC "P", start);
+    CHECK_EQ(all(reader), (Events{alt_p}));
+
+    reader.feed(ESC "Px", start);
+    CHECK_EQ(all(reader), (Events{alt_p, ch(U'x')}));
+}
+
+TEST(a_name_that_never_ends_is_dropped) {
+    EventReader reader;
+    reader.feed(ESC "P>|" + std::string(200, 'n'), start);
+    CHECK_EQ(all(reader), Events{});
+    CHECK(!reader.answers().known_by_name);
+
+    reader.feed("x", start);
+    CHECK_EQ(all(reader), (Events{ch(U'x')}));
+}
+
+TEST(forgetting_the_answers_forgets_the_name) {
+    EventReader reader;
+    reader.feed(WEZTERM, start);
+    reader.digest(start);
+    reader.forget_answers();
+    CHECK(!reader.answers().known_by_name);
+    CHECK(!reader.answers().can_report_pixels());
 }
 
 // ---- positions in pixels ----------------------------------------------------------------------
@@ -427,6 +569,53 @@ TEST(mouse_precise_fails_in_a_terminal_that_answers_nothing) {
 TEST(mouse_precise_fails_when_nobody_knows_the_size_of_a_cell) {
     const Result result = run_in_terminal(40, 10, ask_and_tell, terminal_answering(CAN ITSELF));
     CHECK_EQ(between(result.output, "<A>", "<no>"), mouse_questions);
+}
+
+TEST(mouse_precise_succeeds_when_the_name_is_that_of_a_terminal_that_can) {
+    const Result result = run_in_terminal(40, 10, ask_and_tell, terminal_answering(CANNOT WEZTERM CELL_8_16 ITSELF));
+    CHECK_EQ(result.exit_code, 0);
+    CHECK_EQ(between(result.output, "<A>", "<yes>"), mouse_questions + mouse_on_sequence + pixel_mouse_on_sequence);
+}
+
+TEST(mouse_precise_succeeds_when_the_terminal_speaks_after_its_go_between) {
+    const Result result = run_in_terminal(40, 10, ask_then_collect(1),
+                                          terminal_behind_a_go_between(WEZTERM CELL_8_16, ESC "[<0;19;29M"));
+    CHECK_EQ(result.exit_code, 0);
+    CHECK(contains(result.output, pixel_mouse_on_sequence));
+    CHECK(contains(result.output, "<precise>"));
+    CHECK_EQ(between(result.output, "<events ", ">"), "[press-left@2,1+0.31,0.78]");
+}
+
+TEST(mouse_precise_fails_behind_a_go_between_when_the_name_is_not_a_known_one) {
+    const Result result = run_in_terminal(40, 10, ask_and_tell, terminal_behind_a_go_between(XTERM CELL_8_16));
+    CHECK_EQ(result.exit_code, 0);
+    CHECK_EQ(between(result.output, "<A>", "<no>"), mouse_questions);
+}
+
+TEST(mouse_precise_fails_when_the_name_is_known_but_not_the_size_of_a_cell) {
+    const Result result = run_in_terminal(40, 10, ask_and_tell, terminal_behind_a_go_between(WEZTERM));
+    CHECK_EQ(result.exit_code, 0);
+    CHECK_EQ(between(result.output, "<A>", "<no>"), mouse_questions);
+}
+
+TEST(a_known_name_takes_the_size_of_a_cell_from_the_system_when_the_terminal_does_not_tell) {
+    const Result result = run_in_terminal(
+        40, 10, ask_then_collect(1),
+        terminal_answering(CANNOT WEZTERM ITSELF, ESC "[<0;19;29M",
+                           [](int terminal) { set_size(terminal, 40, 10, 320, 160); }));
+    CHECK(contains(result.output, "<precise>"));
+    CHECK_EQ(between(result.output, "<events ", ">"), "[press-left@2,1+0.31,0.78]");
+}
+
+TEST(answers_that_come_too_late_are_not_keys) {
+    // The terminal speaks for itself only after mouse_precise() stopped listening.
+    const Result result = run_in_terminal(
+        40, 10, ask_then_collect(1),
+        terminal_behind_a_go_between(WEZTERM CELL_8_16, "x", std::chrono::milliseconds(400)));
+    CHECK_EQ(result.exit_code, 0);
+    CHECK(contains(result.output, "<not precise>"));
+    CHECK(!contains(result.output, pixel_mouse_on_sequence));
+    CHECK_EQ(between(result.output, "<events ", ">"), "['x']");
 }
 
 TEST(mouse_precise_fails_when_the_keyboard_is_not_a_terminal) {

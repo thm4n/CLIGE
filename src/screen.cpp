@@ -1,5 +1,6 @@
 #include <clige/screen.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -23,6 +24,11 @@ enum class MouseReports {
 
 // How long mouse_precise() waits for a terminal that does not answer.
 constexpr std::chrono::milliseconds answer_patience{500};
+
+// How much longer it waits once the terminal seems to have said no. A
+// terminal reached through a go-between has its own answers arrive late,
+// after the go-between's (some 40 ms later, where this was measured).
+constexpr std::chrono::milliseconds late_answer_patience{150};
 
 }  // namespace
 
@@ -153,27 +159,41 @@ bool Screen::mouse_precise() {
     if (impl.mouse == MouseReports::pixels) return true;
     if (!detail::terminal::reads_input()) return false;
 
-    // Ask the terminal whether it can report the mouse in pixels and how
-    // large a cell is. The last question is one every terminal answers, so
-    // its answer means the others are in - or are not coming.
+    // Ask the terminal whether it can report the mouse in pixels, what its
+    // name is and how large a cell is. The last question is one every
+    // terminal answers, so its answer means the others are in - or are not
+    // coming, or are still on their way from a terminal behind a go-between.
     impl.events.forget_answers();
     impl.events.cell_size({});
-    detail::terminal::write("\x1b[?1016$p\x1b[16t\x1b[c");
+    detail::terminal::write("\x1b[?1016$p\x1b[>q\x1b[16t\x1b[c");
 
     using clock = detail::EventReader::clock;
-    const auto give_up = clock::now() + answer_patience;
+    auto give_up = clock::now() + answer_patience;
+    bool waiting_for_late_answers = false;
     for (;;) {
         const auto now = clock::now();
         impl.read_input(now);
         // Keys pressed in the meantime are kept for poll().
         impl.events.digest(now);
-        if (impl.events.answers().itself || now >= give_up) break;
+
+        const detail::Answers& answers = impl.events.answers();
+        // Everything that is needed.
+        if (answers.can_report_pixels() && impl.events.cell_size().known()) break;
+        // A yes and the last answer from the same terminal: no more will come.
+        if (answers.itself && answers.pixel_mouse.value_or(false)) break;
+        // A no, or no word: that may be a go-between speaking. Give the
+        // terminal behind it a moment to speak for itself.
+        if (answers.itself && !waiting_for_late_answers) {
+            waiting_for_late_answers = true;
+            give_up = std::min(give_up, now + late_answer_patience);
+        }
+        if (now >= give_up) break;
 
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(give_up - now);
         detail::terminal::wait_for_input(static_cast<int>(left.count()) + 1);
     }
 
-    if (!impl.events.answers().pixel_mouse.value_or(false)) return false;
+    if (!impl.events.answers().can_report_pixels()) return false;
     if (!impl.events.cell_size().known()) impl.use_system_cell_size();
     // Pixels cannot be turned into cells without the size of a cell.
     if (!impl.events.cell_size().known()) return false;

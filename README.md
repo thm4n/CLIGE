@@ -421,7 +421,7 @@ Optional arguments always come last, and the style is the last of them — excep
 - The Escape key arrives about 50 ms after it is pressed. Terminals send the named keys as an Escape followed by more, so CLIGE has to wait a moment to tell the two apart.
 - What the terminal does not send cannot be reported: many terminals keep some keys for themselves (F11, Ctrl+Tab), and some combinations look the same to a program (Ctrl+I and Tab, Ctrl+M and Enter).
 - Key and mouse events need the keyboard to be a terminal. If standard input is redirected from a file or a pipe, `poll()` simply never has an event.
-- Mouse positions are whole cells unless `mouse_precise()` succeeded. Which terminals can do that differs, and it can change when the program runs inside tmux, screen or over a remote connection, so always look at what it returns.
+- Mouse positions are whole cells unless `mouse_precise()` succeeded. Which terminals can do that differs: for a program run from Windows through WSL, WezTerm can and Windows Terminal 1.25 cannot. It can also change when the program runs inside tmux, screen or over a remote connection, so always look at what it returns.
 - Double clicks are not detected for you, and a sideways wheel and extra mouse buttons are not reported.
 - Mouse reports are turned off again when the screen is gone, also after a crash, so the shell never gets them.
 

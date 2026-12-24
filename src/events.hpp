@@ -31,6 +31,7 @@ struct Answer {
     enum class About {
         pixel_mouse,  // can it report the mouse in pixels? See `yes`.
         cell_size,    // the size of a cell. See `cell`.
+        name,         // its name and version. `yes` when that is a terminal known to report in pixels.
         itself,       // what kind of terminal it is. Every terminal answers this one.
     };
     About about = About::itself;
@@ -57,9 +58,17 @@ ParsedEvent parse_event(std::string_view bytes, CellSize pixels = {}) noexcept;
 struct Answers {
     // Whether it can report the mouse in pixels. Empty: it has not said.
     std::optional<bool> pixel_mouse{};
+    // Its name is that of a terminal known to report the mouse in pixels.
+    // Some terminals are reached through a go-between that answers the
+    // question above for them, and says no (a Linux program run from Windows
+    // is reached this way). The name is answered by the terminal itself.
+    bool known_by_name = false;
     // It said what kind of terminal it is. When that question is asked last,
-    // this means no more answers are coming.
+    // this means the answers that come in order have all arrived.
     bool itself = false;
+
+    // One way or the other, it can report the mouse in pixels.
+    bool can_report_pixels() const noexcept { return this->pixel_mouse.value_or(false) || this->known_by_name; }
 };
 
 // Collects the bytes as they arrive and hands out the events one by one.

@@ -24,9 +24,9 @@ namespace test {
 inline const std::string enter_sequence = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J\x1b[H";
 inline const std::string mouse_on_sequence = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 inline const std::string mouse_off_sequence = "\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
-// What mouse_precise() asks: can you report the mouse in pixels, how large is
-// a cell, and what kind of terminal are you?
-inline const std::string mouse_questions = "\x1b[?1016$p\x1b[16t\x1b[c";
+// What mouse_precise() asks: can you report the mouse in pixels, what is your
+// name, how large is a cell, and what kind of terminal are you?
+inline const std::string mouse_questions = "\x1b[?1016$p\x1b[>q\x1b[16t\x1b[c";
 inline const std::string cell_size_question = "\x1b[16t";
 inline const std::string pixel_mouse_on_sequence = "\x1b[?1016h";
 inline const std::string pixel_mouse_off_sequence = "\x1b[?1016l\x1b[?1006h";

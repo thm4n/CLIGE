@@ -18,6 +18,9 @@ constexpr std::size_t longest_sequence = 32;
 // The number terminals know "report the mouse in pixels" by.
 constexpr int pixel_mouse_setting = 1016;
 
+// A terminal's name and version is shorter than this; anything longer is skipped.
+constexpr std::size_t longest_name = 128;
+
 Event named(Key key) noexcept {
     Event event;
     event.key = key;
@@ -270,6 +273,39 @@ ParsedEvent private_report(std::string_view text, char letter, std::size_t lengt
     return answer(length, {.about = Answer::About::pixel_mouse, .yes = usable});
 }
 
+// Whether a terminal of this name and version reports the mouse in pixels.
+// Only terminals whose own "yes" can get lost on the way need to be here.
+bool known_for_pixel_mouse(std::string_view name) noexcept {
+    // WezTerm, since its release of 19 March 2022. Its versions start with
+    // the day they were made: "WezTerm 20240203-110809-5046fc22".
+    constexpr std::string_view wezterm = "WezTerm ";
+    constexpr std::string_view first_with_it = "20220319";
+    if (!name.starts_with(wezterm)) return false;
+
+    const std::string_view day = name.substr(wezterm.size(), first_with_it.size());
+    if (day.size() < first_with_it.size()) return false;
+    for (const char c : day) {
+        if (c < '0' || c > '9') return false;
+    }
+    return day >= first_with_it;
+}
+
+// "ESC P > | name ESC \": the terminal's name and version. `bytes` starts
+// with "ESC P >".
+ParsedEvent name_report(std::string_view bytes) noexcept {
+    constexpr std::size_t text = 4;  // where the name starts
+    if (bytes.size() < text) return {};
+    if (bytes[3] != '|') return {3, {}};
+
+    const std::size_t end = bytes.find("\x1b\\", text);
+    if (end == std::string_view::npos) {
+        // Its rest is still coming - unless this is far too long to be a name.
+        return bytes.size() > longest_name ? ParsedEvent{bytes.size(), {}} : ParsedEvent{};
+    }
+    const bool known = known_for_pixel_mouse(bytes.substr(text, end - text));
+    return answer(end + 2, {.about = Answer::About::name, .yes = known});
+}
+
 // "ESC [ ... letter": arrows, Home/End, Insert/Delete, Page Up/Down, F1-F12,
 // the mouse, and the terminal's answers.
 ParsedEvent bracket_sequence(std::string_view bytes, CellSize pixels) noexcept {
@@ -340,6 +376,8 @@ ParsedEvent escape_sequence(std::string_view bytes, CellSize pixels) noexcept {
     const auto second = static_cast<unsigned char>(bytes[1]);
     if (second == '[') return bracket_sequence(bytes, pixels);
     if (second == 'O') return letter_sequence(bytes);
+    // The terminal's name. (Escape and then "P" alone is Alt+Shift+P.)
+    if (second == 'P' && bytes.size() >= 3 && bytes[2] == '>') return name_report(bytes);
     // Two Escapes in a row: the first one is the Escape key by itself.
     if (second == escape_byte) return {1, named(Key::escape)};
 
@@ -386,6 +424,9 @@ void EventReader::note(const Answer& answer) noexcept {
             break;
         case Answer::About::cell_size:
             this->_cell = answer.cell;
+            break;
+        case Answer::About::name:
+            this->_answers.known_by_name = answer.yes;
             break;
         case Answer::About::itself:
             this->_answers.itself = true;
