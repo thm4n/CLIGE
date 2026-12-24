@@ -4,7 +4,7 @@
 
 Simple to learn, fast to run, hard to misuse.
 
-> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Widgets are not written, only [designed](#widgets-step-3-planned), and names may still change.
+> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. Of the [widgets](#widgets-step-3-being-built), `Label` and `ProgressBar` work; the others are designed but not written, and names may still change.
 
 ```cpp
 #include <clige.hpp>
@@ -56,6 +56,7 @@ To see it move, run one of the examples after `make examples`:
 ./build/examples/tour     # each kind of drawing, side by side
 ./build/examples/keys     # move a ball, type text, see which keys arrive
 ./build/examples/paint    # paint with the mouse
+./build/examples/widgets  # labels and progress bars
 ```
 
 Their source is in [`examples/`](examples/); `orbit.cpp` is a good one to read first.
@@ -331,9 +332,9 @@ chart.pixels(clige::PixelMode::braille).line(0, 39, 79, 0, Color::green);
 clige::print(chart);
 ```
 
-## Widgets (step 3, planned)
+## Widgets (step 3, being built)
 
-> **Planned, not built yet.** This is the design, written down first so that it is cheap to change. Names may still change.
+> **Being built.** `Label` and `ProgressBar` work and are covered by unit tests. `Menu`, `List`, `Input` and `Table` are not built yet: what follows is their design, written down first so that it is cheap to change. Their names may still change.
 
 Widgets are ready-made pieces for what most programs need: a line of text, a progress bar, a menu, a field to type in, a table. They are built on the seven ideas above and add three rules:
 
@@ -384,16 +385,18 @@ clige::ProgressBar{.value = loaded / total, .text = "loading", .color = Color::g
 | `text` | What to show. Line breaks in it start a new row. |
 | `align` | `Align::left` (default), `Align::center` or `Align::right`. |
 | `wrap` | `true` (default): a line that is too long continues on the next row, broken between words. `false`: it is cut, and ends with `…`. |
-| `style` | How it looks. |
+| `style` | How the text looks. With a `bg`, the whole pane is filled with it; without one, only the cells of the text are touched. |
 
 | `ProgressBar` field | Meaning |
 |---|---|
 | `value` | From `0` (empty) to `1` (full). Anything outside is treated as the nearest end. |
-| `text` | Drawn in the middle of the bar. Empty by default. |
-| `color` | The filled part. |
-| `back` | The part that is still empty. |
+| `text` | Drawn in the middle of the bar, in black or white, whichever reads better on the color behind it. Empty by default. |
+| `color` | The filled part. Green by default. |
+| `back` | The part that is still empty. Dark gray by default. |
 
-The end of the bar moves in eighths of a cell, so it grows smoothly even when it is short.
+A label starts at the top row of its pane and leaves out the rows that do not fit. A bar covers its whole pane, however many rows that is. The end of the bar moves in eighths of a cell, so it grows smoothly even when it is short.
+
+Both can also be drawn into a pane made on the spot: `bar.draw(status.pane(0, 0, 20, 1));`
 
 ### Menu and List
 
@@ -561,6 +564,14 @@ The `…` is what the shape is drawn with:
 
 Optional arguments always come last, and the style is the last of them — except `box`, where the border kind follows the style.
 
+**Widgets** — plain values; name the fields you need
+
+| Call | Does |
+|---|---|
+| `Label{.text, .align, .wrap, .style}.draw(canvas)` | Text, aligned and wrapped, from the top row of the canvas down. |
+| `ProgressBar{.value, .text, .color, .back}.draw(canvas)` | A bar over the whole canvas, filled from the left up to `value` (0 to 1). |
+| `Align` | `left`, `center` or `right`. |
+
 **Text helpers**
 
 | Call | Does |
@@ -592,7 +603,7 @@ CLIGE is built in steps. Each step is usable on its own.
 
 - [x] **Step 1 — Drawing.** Screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
 - [x] **Step 2 — Input.** Keyboard and mouse, read from the same frame loop. Done on Linux; macOS still to be tried.
-- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. Designed, not built: see [Widgets](#widgets-step-3-planned).
+- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. `Label` and `ProgressBar` are built, the others designed: see [Widgets](#widgets-step-3-being-built).
 - [ ] **Later — Windows.** Same API, no code changes for users.
 
 ## License

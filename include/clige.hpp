@@ -14,3 +14,4 @@
 #include <clige/input.hpp>
 #include <clige/pixels.hpp>
 #include <clige/screen.hpp>
+#include <clige/widgets.hpp>

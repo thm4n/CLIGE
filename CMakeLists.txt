@@ -38,7 +38,9 @@ add_library(clige
     src/canvas.cpp
     src/events.cpp
     src/grid.cpp
+    src/label.cpp
     src/pixels.cpp
+    src/progress_bar.cpp
     src/screen.cpp
     src/terminal_posix.cpp
     src/unicode.cpp
