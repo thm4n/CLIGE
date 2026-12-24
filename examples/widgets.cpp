@@ -82,24 +82,17 @@ int main() {
     clige::Screen screen;
     screen.mouse(true);
 
-    // These two are kept from frame to frame: their fields are also their state.
+    // These three are kept from frame to frame: their fields are also their state.
+    // The menu starts with the keyboard.
     clige::Menu colors{.items = {"Green", "Cyan", "Magenta", "Orange", "Yellow"}};
     clige::List words{.items = {"building", "loading",  "copying",  "packing",  "sending", "testing",
                                 "linking",  "saving",   "sorting",  "counting", "waiting", "thinking",
-                                "drawing",  "painting", "cleaning", "checking"}};
-    clige::Input typing{.placeholder = "a word of your own, then Enter"};
+                                "drawing",  "painting", "cleaning", "checking"},
+                      .focused = false};
+    clige::Input typing{.placeholder = "a word of your own, then Enter", .focused = false};
 
     Color color = bar_colors[0];
     std::string word = words.items[0];
-
-    // Which of the three has the keyboard: 0 the menu, 1 the list, 2 the field.
-    int keyboard = 0;
-    const auto give_the_keyboard = [&] {
-        colors.focused = keyboard == 0;
-        words.focused = keyboard == 1;
-        typing.focused = keyboard == 2;
-    };
-    give_the_keyboard();
 
     float time = 0;
     while (screen.open()) {
@@ -107,13 +100,7 @@ int main() {
             if (event->key == clige::Key::escape) screen.close();
 
             // Tab moves the keyboard to the next one (Shift+Tab to the one before), and so does a click.
-            if (event->key == clige::Key::tab) keyboard = (keyboard + (event->shift ? 2 : 1)) % 3;
-            if (event->mouse == clige::Mouse::press) {
-                if (colors.drawn.where(*event)) keyboard = 0;
-                if (words.drawn.where(*event)) keyboard = 1;
-                if (typing.drawn.where(*event)) keyboard = 2;
-            }
-            give_the_keyboard();
+            clige::focus(*event, colors, words, typing);
 
             if (colors.handle(*event)) color = bar_colors[static_cast<std::size_t>(colors.selected)];
             if (words.handle(*event)) word = words.items[static_cast<std::size_t>(words.selected)];

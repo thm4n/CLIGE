@@ -4,7 +4,7 @@
 
 Simple to learn, fast to run, hard to misuse.
 
-> **Status: early.** Drawing, keyboard input and mouse input (steps 1 and 2 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet. The [widgets](#widgets-step-3-being-built) `Label`, `ProgressBar`, `Menu`, `List`, `Input` and `Table` work too; `focus()`, which moves the keyboard between them, is designed but not written.
+> **Status: early.** Drawing, keyboard input, mouse input and [widgets](#widgets-step-3) (steps 1 to 3 of the [roadmap](#roadmap)) work on Linux and are covered by unit tests. Nothing has been tried on macOS yet, and names may still change.
 
 ```cpp
 #include <clige.hpp>
@@ -333,9 +333,7 @@ chart.pixels(clige::PixelMode::braille).line(0, 39, 79, 0, Color::green);
 clige::print(chart);
 ```
 
-## Widgets (step 3, being built)
-
-> **Being built.** `Label`, `ProgressBar`, `Menu`, `List`, `Input` and `Table` work and are covered by unit tests. `focus()` is not built yet: what is said about it below is its design, written down first so that it is cheap to change.
+## Widgets (step 3)
 
 Widgets are ready-made pieces for what most programs need: a line of text, a progress bar, a menu, a field to type in, a table. They are built on the seven ideas above and add three rules:
 
@@ -427,8 +425,6 @@ Keys: Up, Down, Page Up, Page Down, Home, End move the selection; Enter picks. K
 
 With no rows at all nothing is selected and nothing can be picked: `handle()` returns `false`.
 
-Until `focus()` is built, several widgets on one screen share the keyboard by hand: set `focused` on the one that should have it, as [`examples/widgets.cpp`](examples/widgets.cpp) does.
-
 ### Input
 
 One line of text with a cursor. It is one row high: it uses the top row of its pane.
@@ -508,7 +504,15 @@ while (auto event = screen.poll()) {
 }
 ```
 
-`focus()` takes the widgets in the order Tab should visit them. A focused widget shows it: an `Input` shows its cursor, and a `Menu`, `List` or `Table` shows its selected row in full color (in gray while it is not focused).
+`focus()` takes the widgets in the order Tab should visit them, and wraps around at both ends. Call it for every event, before the widgets get the event. A focused widget shows it: an `Input` shows its cursor, and a `Menu`, `List` or `Table` shows its selected row in full color (in gray while it is not focused).
+
+- Afterwards at most one of the widgets has the keyboard. If several said they had it (every widget starts with `focused` set), the first of them keeps it. If none had it, Tab gives it to the first and Shift+Tab to the last.
+- A click on a widget gives it the keyboard, and the widget still gets the click: a click on a row of a `Menu` that did not have the keyboard picks that row. A click next to all of them changes nothing.
+- It returns `true` when the keyboard went to another widget.
+- Tab held with Ctrl or Alt is left for your program.
+- It works with anything that has a `bool focused` and a `Pane drawn`, so your own widgets can take part.
+
+`focus()` does not know whether a widget is still on the screen: name only the ones that are. Two widgets can also share the keyboard without it, when they use different keys: [`examples/table.cpp`](examples/table.cpp) gives the letters to an `Input` and Up and Down to a `Table`.
 
 ## API at a glance
 
@@ -597,6 +601,7 @@ Optional arguments always come last, and the style is the last of them — excep
 | `Column{title, width, align}` | One column of a table. A `width` of 0 shares the room that is left. |
 | `table.handle(event)` → `bool` | Give it a key press or a mouse event. `true` when the selected row was picked. |
 | `table.draw(canvas)` | Draw the titles and the rows, and remember where for the mouse. |
+| `focus(event, a, b, c)` → `bool` | Move the keyboard between widgets: Tab, Shift+Tab, or a click on one. `true` when it moved. |
 
 **Text helpers**
 
@@ -629,7 +634,7 @@ CLIGE is built in steps. Each step is usable on its own.
 
 - [x] **Step 1 — Drawing.** Screen, cells, pixels, colors, panes, buffers. Done on Linux; macOS still to be tried.
 - [x] **Step 2 — Input.** Keyboard and mouse, read from the same frame loop. Done on Linux; macOS still to be tried.
-- [ ] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. `Label`, `ProgressBar`, `Menu`, `List`, `Input` and `Table` are built; `focus()` is designed: see [Widgets](#widgets-step-3-being-built).
+- [x] **Step 3 — Widgets.** Ready-made pieces that draw into any canvas: labels, progress bars, lists and menus, text input, tables. Done on Linux; macOS still to be tried.
 - [ ] **Later — Windows.** Same API, no code changes for users.
 
 ## License

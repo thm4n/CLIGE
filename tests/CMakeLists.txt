@@ -21,6 +21,7 @@ set(CLIGE_TESTS
     list
     input_field
     table
+    focus
 )
 
 foreach(name IN LISTS CLIGE_TESTS)

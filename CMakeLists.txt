@@ -37,6 +37,7 @@ add_library(clige
     src/ansi.cpp
     src/canvas.cpp
     src/events.cpp
+    src/focus.cpp
     src/grid.cpp
     src/input_field.cpp
     src/label.cpp

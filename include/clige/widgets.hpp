@@ -22,6 +22,7 @@
 #pragma once
 
 #include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -318,5 +319,45 @@ struct Table {
     /// The same, for a pane made on the spot.
     void draw(Canvas&& canvas) { this->draw(canvas); }
 };
+
+namespace detail {
+
+// What focus() needs of a widget.
+struct Focusable {
+    bool* focused;
+    const Pane* drawn;
+};
+
+bool move_focus(const Event& event, std::span<const Focusable> widgets) noexcept;
+
+}  // namespace detail
+
+/// Moves the keyboard between several widgets: Tab gives it to the next one,
+/// Shift+Tab to the one before, and a click gives it to the widget that was
+/// clicked. Name the widgets in the order Tab should visit them, and call it
+/// for every event, before the widgets get the event:
+///
+///     clige::Input name{.placeholder = "Name"};
+///     clige::Input email{.placeholder = "Email", .focused = false};
+///     clige::Menu buttons{.items = {"Save", "Cancel"}, .focused = false};
+///
+///     while (auto event = screen.poll()) {
+///         clige::focus(*event, name, email, buttons);
+///         name.handle(*event);
+///         email.handle(*event);
+///         if (buttons.handle(*event)) ...
+///     }
+///
+/// Afterwards at most one of them has `focused` set. If more than one had
+/// it, the first of them keeps it; if none had it, Tab gives it to the first
+/// (Shift+Tab to the last). True when the keyboard went to another widget.
+///
+/// It works with anything that has a `focused` and a `drawn`, your own
+/// widgets included.
+template <typename First, typename... Others>
+bool focus(const Event& event, First& first, Others&... others) {
+    const detail::Focusable widgets[] = {{&first.focused, &first.drawn}, {&others.focused, &others.drawn}...};
+    return detail::move_focus(event, widgets);
+}
 
 }  // namespace clige
