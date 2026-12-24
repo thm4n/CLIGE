@@ -5,6 +5,8 @@ set(CLIGE_EXAMPLES
     orbit
     paint
     tour
+    widgets
+    table
 )
 
 foreach(example IN LISTS CLIGE_EXAMPLES)

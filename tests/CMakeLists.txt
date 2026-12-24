@@ -15,6 +15,13 @@ set(CLIGE_TESTS
     input
     mouse
     precise_mouse
+    label
+    progress_bar
+    menu
+    list
+    input_field
+    table
+    focus
 )
 
 foreach(name IN LISTS CLIGE_TESTS)

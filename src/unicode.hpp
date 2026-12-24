@@ -19,4 +19,8 @@ char32_t decode_utf8(std::string_view str, std::size_t& index) noexcept;
 
 void append_utf8(std::string& out, char32_t ch);
 
+// A whole UTF-8 string as characters, and characters as UTF-8.
+std::u32string characters_of(std::string_view text);
+std::string utf8_of(std::u32string_view characters);
+
 }  // namespace clige::detail

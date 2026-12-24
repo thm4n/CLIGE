@@ -37,10 +37,17 @@ add_library(clige
     src/ansi.cpp
     src/canvas.cpp
     src/events.cpp
+    src/focus.cpp
     src/grid.cpp
+    src/input_field.cpp
+    src/label.cpp
     src/pixels.cpp
+    src/progress_bar.cpp
+    src/rows.cpp
     src/screen.cpp
+    src/table.cpp
     src/terminal_posix.cpp
+    src/text_fit.cpp
     src/unicode.cpp
 )
 add_library(clige::clige ALIAS clige)
